@@ -1,0 +1,2971 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Pathogen Archive — Historical Epidemiology &amp; Diffusion</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=EB+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+  <style>
+    :root {
+      --ocean: #9eb8c7;
+      --land: #efe6cf;
+      --paper: #f5eedc;
+      --paper-dark: #eae0c8;
+      --paper-card: #fbf7ec;
+      --ink: #221f1b;
+      --ink-muted: #5a5246;
+      --ink-faint: #8a8070;
+      --rule: #463f35;
+      --rule-light: #c8bda6;
+      --vermilion: #b83227;
+      --vermilion-soft: rgba(184, 50, 39, 0.14);
+      --brass: #8c6d23;
+      --slate: #2b4c5e;
+      --font-mono: 'IBM Plex Mono', 'Courier Prime', monospace;
+      --font-serif: 'EB Garamond', Georgia, serif;
+      --topbar-h: 44px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100%;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.48;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Clean Grounded Header */
+    .topbar {
+      min-height: var(--topbar-h);
+      background: var(--paper);
+      border-bottom: 1.5px solid var(--rule);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 16px;
+      gap: 12px;
+      position: relative;
+      z-index: 50;
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      min-width: 0;
+    }
+    .brand-title {
+      font-family: var(--font-serif);
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .brand-meta {
+      font-size: 10.5px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .nav-tabs {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .nav-tab {
+      background: transparent;
+      border: 1px solid var(--rule);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 4px 10px;
+      cursor: pointer;
+      transition: background 0.14s, color 0.14s;
+    }
+    .nav-tab:hover { background: var(--paper-dark); }
+    .nav-tab.active {
+      background: var(--ink);
+      color: var(--paper);
+      font-weight: 600;
+    }
+
+    /* Main Workspace */
+    .workspace {
+      height: calc(100vh - var(--topbar-h));
+      height: calc(100dvh - var(--topbar-h));
+      width: 100%;
+      position: relative;
+    }
+    .view-section {
+      width: 100%;
+      height: 100%;
+      display: none;
+    }
+    .view-section.active { display: flex; }
+
+    /* SECTION I: GEOSPATIAL DIFFUSION MAP */
+    .map-stage {
+      flex: 1;
+      height: 100%;
+      position: relative;
+      background: var(--ocean);
+      overflow: hidden;
+      cursor: grab;
+      touch-action: none;
+    }
+    .map-stage:active { cursor: grabbing; }
+    #mapCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .zoom-controls {
+      position: absolute;
+      left: 14px;
+      bottom: 84px;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--rule);
+      background: var(--paper);
+      z-index: 20;
+    }
+    .zoom-btn {
+      width: 30px;
+      height: 30px;
+      border: none;
+      border-bottom: 1px solid var(--rule-light);
+      background: var(--paper-card);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .zoom-btn:last-child { border-bottom: none; }
+    .zoom-btn:hover { background: var(--paper-dark); }
+
+    .compass {
+      position: absolute;
+      right: 16px;
+      bottom: 84px;
+      width: 40px;
+      height: 40px;
+      pointer-events: none;
+      opacity: 0.82;
+      z-index: 15;
+    }
+
+    /* Timeline Scrubber Dock */
+    .scrubber-dock {
+      position: absolute;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      width: min(710px, calc(100% - 28px));
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      padding: 8px 12px;
+      z-index: 25;
+    }
+    .scrubber-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 5px;
+    }
+    .scrubber-controls {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+    .btn-flat {
+      background: var(--paper-card);
+      border: 1px solid var(--rule);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 3px 8px;
+      cursor: pointer;
+      min-height: 25px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+    .btn-flat:hover { background: var(--paper-dark); }
+    .btn-flat.active {
+      background: var(--vermilion);
+      color: #fff;
+      border-color: var(--vermilion);
+    }
+    .scrubber-date {
+      font-weight: 600;
+      font-size: 11px;
+      color: var(--vermilion);
+      white-space: nowrap;
+    }
+    .scrubber-wave {
+      font-size: 10px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 320px;
+    }
+    .slider-wrap {
+      display: flex;
+      align-items: center;
+      height: 20px;
+    }
+    input[type="range"].vernier {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 4px;
+      background: var(--rule-light);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].vernier::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 12px;
+      height: 16px;
+      background: var(--vermilion);
+      border: 1px solid var(--ink);
+      cursor: pointer;
+    }
+    input[type="range"].vernier::-moz-range-thumb {
+      width: 12px;
+      height: 16px;
+      background: var(--vermilion);
+      border: 1px solid var(--ink);
+      border-radius: 0;
+      cursor: pointer;
+    }
+    .legend-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 4px;
+      padding-top: 4px;
+      border-top: 1px solid var(--rule-light);
+      font-size: 10px;
+      color: var(--ink-muted);
+      gap: 8px;
+    }
+    .legend-items {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+    .dot-origin {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--vermilion); border: 1px solid var(--ink);
+    }
+    .dot-hub {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--slate); border: 1px solid var(--ink);
+    }
+    .dot-local {
+      width: 7px; height: 7px;
+      background: var(--brass); border: 1px solid var(--ink);
+      transform: rotate(45deg);
+    }
+    .line-sample {
+      width: 16px; height: 2px;
+      background: var(--vermilion);
+    }
+
+    /* Flattened Right-Hand Epidemiological Sidebar (1px horizontal rules, no nested boxes) */
+    .ledger-pane {
+      width: 410px;
+      height: 100%;
+      background: var(--paper);
+      border-left: 1.5px solid var(--rule);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 30;
+    }
+    .ledger-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 16px 24px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .ledger-scroll::-webkit-scrollbar { width: 6px; }
+    .ledger-scroll::-webkit-scrollbar-thumb { background: var(--rule-light); }
+
+    .ledger-section {
+      padding-bottom: 12px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--rule-light);
+    }
+    .ledger-section:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+    }
+
+    .kicker-row {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Clean Category Tabs */
+    .cat-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border: 1px solid var(--rule);
+      margin-bottom: 8px;
+      background: var(--paper-card);
+    }
+    .cat-btn {
+      border: none;
+      border-right: 1px solid var(--rule);
+      background: transparent;
+      padding: 5px 4px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      cursor: pointer;
+      color: var(--ink-muted);
+      min-height: 28px;
+    }
+    .cat-btn:last-child { border-right: none; }
+    .cat-btn:hover { background: var(--paper-dark); color: var(--ink); }
+    .cat-btn.active {
+      background: var(--ink);
+      color: var(--paper);
+      font-weight: 600;
+    }
+
+    /* Outbreak Selector */
+    .outbreak-picker { position: relative; }
+    .outbreak-trigger {
+      width: 100%;
+      background: var(--paper-card);
+      border: 1px solid var(--rule);
+      padding: 7px 10px;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: var(--font-mono);
+      color: var(--ink);
+    }
+    .outbreak-trigger:hover { border-color: var(--vermilion); }
+    .outbreak-trigger-main { min-width: 0; flex: 1; }
+    .outbreak-trigger-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 1px;
+    }
+    .mini-badge {
+      font-size: 9px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .mini-badge.bacteria { color: #6e3b1e; }
+    .mini-badge.virus { color: var(--vermilion); }
+    .outbreak-trigger-span {
+      font-size: 10px;
+      color: var(--ink-muted);
+    }
+    .outbreak-trigger-name {
+      font-family: var(--font-serif);
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .outbreak-chevron {
+      font-size: 10px;
+      color: var(--ink-muted);
+      flex-shrink: 0;
+    }
+
+    .outbreak-drawer {
+      display: none;
+      margin-top: 4px;
+      border: 1px solid var(--rule);
+      background: var(--paper-card);
+      max-height: 240px;
+      overflow-y: auto;
+    }
+    .outbreak-drawer.open { display: block; }
+    .outbreak-option {
+      width: 100%;
+      border: none;
+      border-bottom: 1px solid var(--rule-light);
+      background: transparent;
+      padding: 7px 9px;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      color: var(--ink);
+    }
+    .outbreak-option:last-child { border-bottom: none; }
+    .outbreak-option:hover { background: var(--paper-dark); }
+    .outbreak-option.active {
+      background: var(--vermilion-soft);
+      border-left: 3px solid var(--vermilion);
+    }
+    .opt-title { font-weight: 600; font-size: 11px; }
+    .opt-sub { font-size: 9.5px; color: var(--ink-muted); font-style: italic; }
+
+    .stepper-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 6px;
+      font-size: 10px;
+      color: var(--ink-muted);
+    }
+
+    /* Pathogen Header & Epidemiological Parameters */
+    .plate-title {
+      font-family: var(--font-serif);
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.18;
+      margin-bottom: 2px;
+    }
+    .plate-agent {
+      font-style: italic;
+      color: var(--ink-muted);
+      font-size: 11px;
+      margin-bottom: 8px;
+    }
+    .plate-summary {
+      font-size: 11.5px;
+      color: var(--ink);
+      line-height: 1.48;
+      margin-bottom: 10px;
+    }
+
+    /* Clean 2x2 Key-Value Parameter Table */
+    .param-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-top: 1px solid var(--rule);
+      border-bottom: 1px solid var(--rule);
+      margin-bottom: 10px;
+    }
+    .param-cell {
+      padding: 6px 4px;
+      border-bottom: 1px solid var(--rule-light);
+    }
+    .param-cell:nth-child(odd) {
+      border-right: 1px solid var(--rule-light);
+      padding-right: 8px;
+    }
+    .param-cell:nth-child(even) {
+      padding-left: 8px;
+    }
+    .param-cell:nth-last-child(-n+2) {
+      border-bottom: none;
+    }
+    .param-lbl {
+      font-size: 9.5px;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      letter-spacing: 0.04em;
+    }
+    .param-val {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-top: 1px;
+    }
+
+    /* Pathogen Biology & Primary Source Block */
+    .bio-block {
+      font-size: 11px;
+      color: var(--ink);
+      line-height: 1.45;
+      margin-bottom: 6px;
+    }
+    .bio-block strong {
+      font-weight: 600;
+      color: var(--slate);
+    }
+    .source-cite {
+      font-size: 10px;
+      color: var(--ink-muted);
+      font-style: italic;
+    }
+
+    /* Country Chips & Routes */
+    .chip-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 10px;
+    }
+    .country-chip {
+      background: var(--paper-card);
+      border: 1px solid var(--rule);
+      padding: 4px 8px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-height: 27px;
+    }
+    .country-chip:hover { background: var(--paper-dark); }
+    .country-chip.selected {
+      background: var(--vermilion);
+      color: #fff;
+      border-color: var(--vermilion);
+    }
+    .country-chip.origin-chip {
+      border-left: 3px solid var(--vermilion);
+      font-weight: 600;
+    }
+
+    .route-list {
+      margin-top: 4px;
+    }
+    .route-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding: 4px 0;
+      border-bottom: 1px dotted var(--rule-light);
+      font-size: 10.5px;
+      gap: 8px;
+    }
+    .route-row:last-child { border-bottom: none; }
+    .route-mode {
+      color: var(--ink-muted);
+      font-size: 10px;
+      text-align: right;
+    }
+
+    /* Sub-National Locality Register (Flattened) */
+    .subnat-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 6px;
+      margin-bottom: 5px;
+    }
+    .subnat-title {
+      font-family: var(--font-serif);
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .loc-filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin: 7px 0 8px;
+    }
+    .loc-filter-btn {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 3px 7px;
+      border: 1px solid var(--rule);
+      background: var(--paper-card);
+      cursor: pointer;
+      min-height: 25px;
+    }
+    .loc-filter-btn.active {
+      background: var(--slate);
+      color: #fff;
+      border-color: var(--slate);
+    }
+    .loc-item {
+      padding: 7px 0;
+      border-bottom: 1px solid var(--rule-light);
+      cursor: pointer;
+    }
+    .loc-item:last-child { border-bottom: none; }
+    .loc-item:hover { background: rgba(251, 247, 236, 0.7); }
+    .loc-item-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .loc-name { font-weight: 600; font-size: 11px; }
+    .loc-badge {
+      font-size: 9px;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }
+    .loc-meta {
+      font-size: 10px;
+      color: var(--vermilion);
+      margin: 1px 0 3px;
+    }
+    .loc-note {
+      font-size: 10.5px;
+      color: var(--ink-muted);
+      line-height: 1.4;
+    }
+
+    /* Keycap Footer */
+    .ledger-footer {
+      border-top: 1px solid var(--rule);
+      background: var(--paper-dark);
+      padding: 6px 14px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--ink-muted);
+    }
+    kbd {
+      background: var(--paper-card);
+      border: 1px solid var(--rule);
+      padding: 0 4px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--ink);
+    }
+
+    /* SECTION II: DATA & CHARTS */
+    .dossier-view {
+      overflow-y: auto;
+      padding: 20px 28px 44px;
+      background: var(--paper);
+      flex-direction: column;
+      gap: 20px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .dossier-container {
+      max-width: 1140px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .dossier-banner {
+      border-bottom: 1.5px solid var(--rule);
+      padding-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .dossier-banner h1 {
+      font-family: var(--font-serif);
+      font-size: 24px;
+      font-weight: 700;
+    }
+    .dossier-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .dossier-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 18px;
+    }
+    .figure-card {
+      background: var(--paper-card);
+      border: 1px solid var(--rule);
+      padding: 14px 16px;
+    }
+    .figure-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 4px;
+      border-bottom: 1px solid var(--rule-light);
+      padding-bottom: 6px;
+      margin-bottom: 10px;
+    }
+    .figure-title {
+      font-family: var(--font-serif);
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .figure-sub {
+      font-size: 10px;
+      color: var(--ink-muted);
+    }
+    .chart-caption {
+      font-size: 10px;
+      color: var(--ink-muted);
+      margin-top: 6px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .bar-row {
+      margin-bottom: 9px;
+      padding: 2px 0;
+    }
+    .bar-label-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 10.5px;
+      margin-bottom: 2px;
+    }
+    .bar-track {
+      width: 100%;
+      height: 10px;
+      background: var(--paper);
+      border: 1px solid var(--rule);
+    }
+    .bar-fill {
+      height: 100%;
+      transition: width 0.25s ease;
+    }
+    .bar-fill.bacteria { background: #6e3b1e; }
+    .bar-fill.virus { background: var(--vermilion); }
+
+    .manifest-controls {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .manifest-search {
+      flex: 1;
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      padding: 6px 10px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+    }
+    table.archival-table {
+      width: 100%;
+      min-width: 640px;
+      border-collapse: collapse;
+      font-size: 11px;
+    }
+    table.archival-table th {
+      text-align: left;
+      background: var(--paper-dark);
+      border-top: 1px solid var(--rule);
+      border-bottom: 1px solid var(--rule);
+      padding: 6px 8px;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    table.archival-table td {
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--rule-light);
+      vertical-align: top;
+    }
+    table.archival-table tr:hover td {
+      background: var(--paper);
+      cursor: pointer;
+    }
+
+    /* SOURCES & METHODOLOGY MODAL */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(34, 31, 27, 0.55);
+      z-index: 200;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: var(--paper);
+      border: 1.5px solid var(--rule);
+      max-width: 680px;
+      width: 100%;
+      max-height: 86vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .modal-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--rule);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--paper-card);
+    }
+    .modal-head h2 {
+      font-family: var(--font-serif);
+      font-size: 19px;
+      font-weight: 700;
+    }
+    .modal-body {
+      padding: 16px;
+      overflow-y: auto;
+      font-size: 11.5px;
+      line-height: 1.55;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .modal-body h3 {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--vermilion);
+      margin-bottom: 3px;
+    }
+    .modal-body ul {
+      padding-left: 16px;
+      color: var(--ink-muted);
+    }
+    .modal-body li { margin-bottom: 4px; }
+
+    /* MOBILE & TABLET RESPONSIVE LAYOUT */
+    @media (max-width: 960px) {
+      .brand-meta { display: none; }
+      .dossier-grid { grid-template-columns: 1fr; }
+      .ledger-pane { width: 360px; }
+    }
+
+    @media (max-width: 820px) {
+      :root { --topbar-h: 48px; }
+      .topbar { padding: 6px 10px; }
+      .brand-title { font-size: 16px; }
+      .nav-tab { padding: 5px 8px; font-size: 10px; min-height: 32px; }
+      .nav-tab .tab-full { display: none; }
+      .nav-tab .tab-short { display: inline; }
+
+      #view-atlas.active { flex-direction: column; }
+      .map-stage {
+        flex: none;
+        width: 100%;
+        height: 48dvh;
+        min-height: 260px;
+      }
+      .ledger-pane {
+        width: 100%;
+        flex: 1;
+        height: auto;
+        border-left: none;
+        border-top: 1.5px solid var(--rule);
+      }
+
+      .zoom-controls {
+        left: 10px;
+        top: 10px;
+        bottom: auto;
+        flex-direction: row;
+      }
+      .zoom-btn {
+        width: 36px;
+        height: 36px;
+        border-bottom: none;
+        border-right: 1px solid var(--rule-light);
+        font-size: 17px;
+      }
+      .zoom-btn:last-child { border-right: none; }
+      .compass { right: 10px; top: 10px; bottom: auto; width: 34px; height: 34px; }
+
+      .scrubber-dock {
+        bottom: 8px;
+        width: calc(100% - 16px);
+        padding: 6px 9px;
+      }
+      .scrubber-wave { display: none; }
+      .btn-flat { min-height: 30px; padding: 4px 8px; }
+      input[type="range"].vernier::-webkit-slider-thumb { width: 18px; height: 22px; }
+      .legend-bar { font-size: 9px; }
+      .legend-hint { display: none; }
+      .legend-items { gap: 8px; }
+
+      .cat-btn { min-height: 34px; }
+      .country-chip { min-height: 32px; padding: 5px 9px; font-size: 11px; }
+      .loc-filter-btn { min-height: 30px; padding: 4px 8px; }
+      .ledger-footer { display: none; }
+
+      .dossier-view { padding: 14px 12px 32px; }
+      .dossier-banner h1 { font-size: 20px; }
+      #dossierCatTabs { width: 100% !important; }
+    }
+
+    @media (min-width: 821px) {
+      .nav-tab .tab-short { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Grounded Top Header -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-title">Pathogen Archive</span>
+      <span class="brand-meta">Historical Diffusion &amp; Epidemiological Parameters</span>
+    </div>
+    <nav class="nav-tabs">
+      <button class="nav-tab active" data-view="atlas">
+        <span class="tab-full">Map</span>
+        <span class="tab-short">Map</span>
+      </button>
+      <button class="nav-tab" data-view="dossier">
+        <span class="tab-full">Data &amp; Charts</span>
+        <span class="tab-short">Data</span>
+      </button>
+      <button class="nav-tab" id="openSourcesBtn" type="button">
+        <span class="tab-full">Sources &amp; Methodology</span>
+        <span class="tab-short">Sources</span>
+      </button>
+    </nav>
+  </header>
+
+  <main class="workspace">
+    <!-- SECTION I: GEOSPATIAL DIFFUSION MAP -->
+    <section id="view-atlas" class="view-section active">
+      <div class="map-stage" id="mapStage">
+        <canvas id="mapCanvas"></canvas>
+
+        <div class="zoom-controls">
+          <button class="zoom-btn" id="zoomInBtn" title="Zoom In (+)">+</button>
+          <button class="zoom-btn" id="zoomOutBtn" title="Zoom Out (-)">&minus;</button>
+          <button class="zoom-btn" id="zoomResetBtn" title="Reset View">&#8962;</button>
+        </div>
+
+        <svg class="compass" viewBox="0 0 64 64" fill="none">
+          <circle cx="32" cy="32" r="28" stroke="#221f1b" stroke-width="1.2" fill="#f5eedc" fill-opacity="0.88"/>
+          <polygon points="32,6 36,28 32,32 28,28" fill="#b83227"/>
+          <polygon points="32,58 36,36 32,32 28,36" fill="#221f1b"/>
+          <polygon points="6,32 28,28 32,32 28,36" fill="#5a5246"/>
+          <polygon points="58,32 36,28 32,32 36,36" fill="#5a5246"/>
+          <text x="32" y="13" text-anchor="middle" font-size="6" font-weight="bold" fill="#b83227">N</text>
+        </svg>
+
+        <!-- Timeline Scrubber -->
+        <div class="scrubber-dock">
+          <div class="scrubber-top">
+            <div class="scrubber-controls">
+              <button class="btn-flat active" id="playBtn">&#9654; Play</button>
+              <button class="btn-flat" id="resetTimeBtn">&#8634; Reset</button>
+              <button class="btn-flat" id="speedBtn">1&times;</button>
+            </div>
+            <div class="scrubber-date" id="scrubberDate">1338 — 1353</div>
+            <div class="scrubber-wave" id="scrubberWave">Phase I: Tian Shan &amp; Steppe</div>
+          </div>
+          <div class="slider-wrap">
+            <input type="range" class="vernier" id="timeSlider" min="0" max="1000" value="1000" />
+          </div>
+          <div class="legend-bar">
+            <div class="legend-items">
+              <span class="legend-item"><span class="dot-origin"></span> Index Zone</span>
+              <span class="legend-item"><span class="dot-hub"></span> Territory</span>
+              <span class="legend-item"><span class="dot-local"></span> Locality</span>
+              <span class="legend-item"><span class="line-sample"></span> Vector</span>
+            </div>
+            <span class="legend-hint">Select any highlighted country to view cities &amp; counties</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Flattened Epidemiological Sidebar -->
+      <aside class="ledger-pane">
+        <div class="ledger-scroll" id="ledgerScroll">
+
+          <!-- Outbreak Selector Section -->
+          <div class="ledger-section">
+            <div class="kicker-row">
+              <span>Pathogen &amp; Outbreak</span>
+              <span id="plateCountBadge">1 / 10</span>
+            </div>
+
+            <div class="cat-tabs" id="catTabs">
+              <button class="cat-btn active" data-cat="all">All (10)</button>
+              <button class="cat-btn" data-cat="Bacteria">Bacteria (5)</button>
+              <button class="cat-btn" data-cat="Virus">Viruses (5)</button>
+            </div>
+
+            <div class="outbreak-picker" id="outbreakPicker">
+              <button type="button" class="outbreak-trigger" id="outbreakTrigger" aria-expanded="false">
+                <div class="outbreak-trigger-main">
+                  <div class="outbreak-trigger-top">
+                    <span class="mini-badge bacteria" id="trigBadge">Bacteria</span>
+                    <span class="outbreak-trigger-span" id="trigSpan">&bull; 1338 — 1353</span>
+                  </div>
+                  <div class="outbreak-trigger-name" id="trigName">Black Death (Second Plague Pandemic)</div>
+                </div>
+                <span class="outbreak-chevron" id="trigChevron">&#9662;</span>
+              </button>
+              <div class="outbreak-drawer" id="outbreakDrawer"></div>
+            </div>
+
+            <div class="stepper-row">
+              <span id="trigAgent" style="font-style:italic;">Yersinia pestis</span>
+              <div style="display:flex; gap:5px;">
+                <button type="button" class="btn-flat" id="prevPlateBtn" style="min-height:23px; padding:2px 7px;">&larr; Prev</button>
+                <button type="button" class="btn-flat" id="nextPlateBtn" style="min-height:23px; padding:2px 7px;">Next &rarr;</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Epidemiological Parameters & Pathogen Biology Section -->
+          <div class="ledger-section">
+            <h2 class="plate-title" id="plateTitle">Black Death (Second Plague Pandemic)</h2>
+            <div class="plate-agent" id="plateAgent">Yersinia pestis</div>
+            <p class="plate-summary" id="plateSummary"></p>
+
+            <div class="param-grid">
+              <div class="param-cell">
+                <div class="param-lbl">Index / Spillover Zone</div>
+                <div class="param-val" id="metricOrigin">Issyk-Kul, Central Asia</div>
+              </div>
+              <div class="param-cell">
+                <div class="param-lbl">Basic Reproduction (R&#8320;)</div>
+                <div class="param-val" id="metricR0">2.8 – 3.5</div>
+              </div>
+              <div class="param-cell">
+                <div class="param-lbl">Case Fatality (CFR)</div>
+                <div class="param-val" id="metricCfr">~60% (untreated)</div>
+              </div>
+              <div class="param-cell">
+                <div class="param-lbl">Transmission Mechanism</div>
+                <div class="param-val" id="metricVector">Flea vector / Pneumonic</div>
+              </div>
+            </div>
+
+            <div class="bio-block" id="bioNote"></div>
+            <div class="source-cite" id="sourceCite"></div>
+          </div>
+
+          <!-- Affected Territories & Diffusion Vectors -->
+          <div class="ledger-section">
+            <div class="kicker-row">
+              <span>Affected Territories</span>
+              <button class="btn-flat" id="clearCountryBtn" style="display:none; padding:1px 6px; font-size:9.5px; min-height:21px;">Clear</button>
+            </div>
+            <div class="chip-wrap" id="countryChips"></div>
+
+            <div class="route-list" id="routeSummaryBox"></div>
+          </div>
+
+          <!-- Sub-National Localities (States, Cities, Counties) -->
+          <div class="ledger-section" id="subnatContainer"></div>
+
+        </div>
+
+        <div class="ledger-footer">
+          <span><kbd>Space</kbd> Play/Pause</span>
+          <span><kbd>&larr;</kbd><kbd>&rarr;</kbd> Scrub</span>
+          <span><kbd>Esc</kbd> Reset</span>
+        </div>
+      </aside>
+    </section>
+
+    <!-- SECTION II: DATA & CHARTS -->
+    <section id="view-dossier" class="view-section dossier-view">
+      <div class="dossier-container">
+        <div class="dossier-banner">
+          <div>
+            <h1>Comparative Epidemiology &amp; Time-Series Data</h1>
+            <div style="font-size:11px; color:var(--ink-muted); margin-top:2px;">
+              Historical incidence series, reproduction ratios, and geocoded sub-national localities
+            </div>
+          </div>
+          <div class="dossier-actions">
+            <div class="cat-tabs" id="dossierCatTabs" style="width: 270px; margin-bottom: 0;">
+              <button class="cat-btn active" data-cat="all">All (10)</button>
+              <button class="cat-btn" data-cat="Bacteria">Bacteria (5)</button>
+              <button class="cat-btn" data-cat="Virus">Viruses (5)</button>
+            </div>
+            <button type="button" class="btn-flat" id="exportJsonBtn" style="min-height:28px;">Export Dataset (.json)</button>
+          </div>
+        </div>
+
+        <div class="dossier-grid">
+          <!-- Figure I: Historical Time-Series Curve -->
+          <div class="figure-card">
+            <div class="figure-header">
+              <span class="figure-title" id="fig1Title">Figure I. Historical Incidence Series</span>
+              <span class="figure-sub" id="fig1Unit">Documented outbreak progression</span>
+            </div>
+            <svg id="waveChartSvg" viewBox="0 0 540 225" style="width:100%; height:auto; display:block;"></svg>
+            <div class="chart-caption">
+              <span id="fig1HoverReadout">Hover data points to inspect recorded values</span>
+              <span id="fig1Source" style="font-style:italic;"></span>
+            </div>
+          </div>
+
+          <!-- Figure II: Cross-Pathogen R0 & CFR -->
+          <div class="figure-card">
+            <div class="figure-header">
+              <span class="figure-title">Figure II. Basic Reproduction (R&#8320;) &amp; CFR</span>
+              <span class="figure-sub">Select a row to load outbreak</span>
+            </div>
+            <div id="comparisonBars" style="max-height: 245px; overflow-y: auto; padding-right: 4px;"></div>
+          </div>
+        </div>
+
+        <!-- Table I: Chronological Manifest -->
+        <div class="figure-card">
+          <div class="figure-header">
+            <span class="figure-title" id="tableTitle">Table I. Chronological Diffusion &amp; Sub-National Localities</span>
+            <span class="figure-sub">Select any row to inspect coordinates on the map</span>
+          </div>
+          <div class="manifest-controls">
+            <input type="text" class="manifest-search" id="manifestSearch" placeholder="Filter by country, city, county, state, or historical record..." />
+          </div>
+          <div style="overflow-x: auto; -webkit-overflow-scrolling: touch;">
+            <table class="archival-table">
+              <thead>
+                <tr>
+                  <th>Arrival</th>
+                  <th>Territory</th>
+                  <th>Role</th>
+                  <th>States, Cities &amp; Counties</th>
+                  <th>Epidemiological Record</th>
+                </tr>
+              </thead>
+              <tbody id="manifestBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Sources & Methodology Modal -->
+  <div class="modal-backdrop" id="sourcesModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2 id="modalTitle">Sources &amp; Methodology</h2>
+        <button type="button" class="btn-flat" id="closeSourcesBtn">Close [Esc]</button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <h3>1. Project Scope &amp; Interdisciplinary Design</h3>
+          <p>
+            <strong>Pathogen Archive</strong> pairs biological pathogen characterization (taxonomy, reservoir ecology, virulence mechanisms, and case fatality) with geospatial data engineering to map ten historically consequential bacterial and viral epidemics across global trade, migration, and aviation networks.
+          </p>
+        </div>
+        <div>
+          <h3>2. Geospatial &amp; Cartographic Pipeline</h3>
+          <ul>
+            <li><strong>Projection &amp; Rendering:</strong> World country polygons are projected via D3 Natural Earth (<code>d3.geoNaturalEarth1</code>) from Natural Earth / World Atlas 110m TopoJSON and cached to an offscreen HTML5 Canvas buffer for 60fps pan/zoom performance.</li>
+            <li><strong>Arc-Length Route Parameterization:</strong> Each transmission curve is resampled into 64 equidistant screen segments so animated diffusion vectors advance at uniform velocity without quadratic Bézier apex distortion.</li>
+            <li><strong>Sub-National Geocoding:</strong> Historical cities, provinces, and counties are plotted by decimal latitude/longitude and positioned with an 8-directional bounding-box solver to prevent label overlap.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>3. Primary Literature &amp; Public Data Repositories</h3>
+          <ul>
+            <li><strong>Genomic &amp; Taxonomic Reference:</strong> NCBI GenBank &amp; Taxonomy Browser (<em>Y. pestis</em>, <em>M. tuberculosis</em>, <em>V. cholerae</em>, <em>T. pallidum</em>, <em>M. leprae</em>, Variola, Influenza A H1N1, HIV-1, Poliovirus, SARS-CoV-2).</li>
+            <li><strong>Palaeogenomics &amp; Plague:</strong> Spyrou et al., <em>Nature</em> (2022), "The source of the Black Death in fourteenth-century central Eurasia"; Benedictow, <em>The Black Death 1346–1353</em>.</li>
+            <li><strong>19th-Century Cholera &amp; Tuberculosis:</strong> John Snow, <em>On the Mode of Communication of Cholera</em> (1855); Robert Koch, <em>Berliner Klinische Wochenschrift</em> (1882).</li>
+            <li><strong>20th- &amp; 21st-Century Viral Pandemics:</strong> Taubenberger &amp; Morens, <em>Emerging Infectious Diseases</em> (2006, 1918 H1N1); Worobey et al., <em>Science</em> (2014, HIV-1 Group M Kinshasa origin); CDC MMWR &amp; WHO Global Health Observatory (Polio &amp; COVID-19).</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. CURATED HISTORICAL EPIDEMIOLOGY DATASET (5 BACTERIA + 5 VIRUSES)
+    // =========================================================================
+    const DISEASES = [
+      // --- BACTERIA (5) ---
+      {
+        id: 'plague',
+        category: 'Bacteria',
+        name: 'Black Death (Second Plague Pandemic)',
+        agent: 'Yersinia pestis',
+        span: '1338-1353',
+        originLabel: 'Issyk-Kul, Central Asia',
+        r0: '2.8 – 3.5',
+        r0Num: 3.2,
+        cfr: 60,
+        cfrLabel: '~60% bubonic / ~95% pneumonic',
+        vectorLabel: 'Xenopsylla cheopis flea / droplet',
+        biology: 'Gram-negative, bipolar-staining coccobacillus maintained in wild rodent reservoirs (marmots). Forms a biofilm in the flea proventriculus via hemin-storage (hms) genes, inducing regurgitation into mammalian hosts.',
+        citation: 'Sources: Spyrou et al., Nature (2022); Benedictow (2004).',
+        seriesUnit: 'Est. European Urban Mortality Index (1347=10)',
+        seriesSource: 'Benedictow municipal tax & parish records',
+        series: [
+          { label: '1346', val: 12 }, { label: '1347', val: 38 }, { label: '1348', val: 100 },
+          { label: '1349', val: 84 }, { label: '1350', val: 46 }, { label: '1351', val: 22 }, { label: '1353', val: 9 }
+        ],
+        summary: 'The pandemic likely began in Central Asia and reached Europe in 1347, when infected rats and fleas arrived on Genoese trading ships. It killed roughly 30 to 50 percent of Europe\'s population and an estimated 75 to 200 million people across Eurasia. Cities responded with some of the first organized quarantines, such as the 40-day isolation of ships at Venice and Ragusa. The labor shortages afterward weakened feudalism and raised wages for survivors.',
+        waves: [
+          { t: 0.0, label: 'Phase I (1338–1345): Tian Shan & Golden Horde Steppe' },
+          { t: 0.35, label: 'Phase II (1346–1347): Siege of Caffa & Mediterranean Ports' },
+          { t: 0.7, label: 'Phase III (1348–1353): Continental Europe & Nile Valley' }
+        ],
+        nodes: [
+          {
+            id: 'kgz', name: 'Central Asia (Issyk-Kul)', short: 'Central Asia', isoNames: ['Kyrgyzstan', 'Kazakhstan', 'Uzbekistan'],
+            role: 'origin', coords: [77.5, 42.4], date: '1338',
+            note: 'Ancient DNA and Nestorian gravestone inscriptions trace the ancestral strain to Tian Shan marmot reservoirs.',
+            localities: [
+              { name: 'Issyk-Kul Basin, Chüy Oblast', type: 'County / District', arrival: '1338–1339', lat: 42.45, lon: 77.25, note: 'Gravestones record sudden mortality attributed to "pestilence" in 1338–1339.' },
+              { name: 'Kara-Djigach, Chüy Valley', type: 'City', arrival: '1338', lat: 42.82, lon: 74.68, note: 'Palaeogenomic sequencing confirmed ancestral Yersinia pestis strain.' },
+              { name: 'Talas Valley, Talas Region', type: 'State / Province', arrival: '1340', lat: 42.52, lon: 72.24, note: 'Silk Road caravan staging corridor westward toward Transoxiana.' }
+            ]
+          },
+          {
+            id: 'cri', name: 'Crimea & Golden Horde', short: 'Crimea', isoNames: ['Ukraine', 'Russia'],
+            role: 'hub', coords: [35.3, 45.0], date: '1346',
+            note: 'Besieged Black Sea trading post from which fleeing Genoese merchant galleys carried infected black rats westward.',
+            localities: [
+              { name: 'Caffa (Feodosia), Crimea', type: 'City', arrival: 'Autumn 1346', lat: 45.03, lon: 35.38, note: 'Genoese maritime entrepôt besieged by Jani Beg; departing galleys exported plague.' },
+              { name: 'Tana (Azov), Don Delta', type: 'City', arrival: 'Summer 1346', lat: 47.11, lon: 39.42, note: 'Venetian-Genoese river port transferring steppe fleas to ships.' },
+              { name: 'Sarai Batu, Astrakhan Oblast', type: 'State / Province', arrival: '1345–1346', lat: 47.18, lon: 47.45, note: 'Golden Horde capital devastated prior to the Crimean siege.' }
+            ]
+          },
+          {
+            id: 'tur', name: 'Byzantine Empire & Anatolia', short: 'Anatolia', isoNames: ['Turkey'],
+            role: 'hub', coords: [28.9, 41.0], date: 'May 1347',
+            note: 'First Mediterranean metropolis struck; Bosporus maritime trade seeded the Aegean, Italy, and Egypt.',
+            localities: [
+              { name: 'Constantinople (Galata)', type: 'City', arrival: 'May 1347', lat: 41.02, lon: 28.97, note: 'Genoese colony of Galata became the primary Mediterranean maritime amplifier.' },
+              { name: 'Trebizond, Trabzon Province', type: 'State / Province', arrival: 'Spring 1347', lat: 41.00, lon: 39.72, note: 'Pontic Black Sea terminal receiving overland Silk Road vessels.' },
+              { name: 'Smyrna, İzmir Sanjak', type: 'County / District', arrival: 'Summer 1347', lat: 38.42, lon: 27.14, note: 'Aegean port distributing infected cargo ships to Cyprus and Alexandria.' }
+            ]
+          },
+          {
+            id: 'ita', name: 'Italian Maritime Republics', short: 'Italy', isoNames: ['Italy'],
+            role: 'hub', coords: [12.5, 42.5], date: 'Oct 1347',
+            note: 'Twelve Genoese galleys docked at Messina; Venice later instituted the first 40-day ship isolation ("quarantina").',
+            localities: [
+              { name: 'Messina, Sicily Region', type: 'City', arrival: 'Oct 1347', lat: 38.19, lon: 15.55, note: 'Twelve Black Sea galleys docked with dying crews; survivors fled inland.' },
+              { name: 'Venice, Veneto Republic', type: 'City', arrival: 'Jan 1348', lat: 45.44, lon: 12.32, note: 'Lost ~60% of population; pioneered 40-day vessel isolation at Lazzaretto Vecchio.' },
+              { name: 'Florence, Tuscany Province', type: 'State / Province', arrival: 'Mar 1348', lat: 43.77, lon: 11.25, note: 'Chronicled by Boccaccio; municipal mortality exceeded 50%.' },
+              { name: 'Genoa, Liguria District', type: 'County / District', arrival: 'Nov 1347', lat: 44.41, lon: 8.93, note: 'Home port of returning Crimean galleys; coastal shipping seeded Marseille.' }
+            ]
+          },
+          {
+            id: 'egy', name: 'Mamluk Egypt', short: 'Egypt', isoNames: ['Egypt'],
+            role: 'destination', coords: [31.2, 30.0], date: 'Autumn 1347',
+            note: 'Arrived via Black Sea merchant vessels in Alexandria and advanced rapidly up the Nile Valley.',
+            localities: [
+              { name: 'Alexandria Governorate', type: 'County / District', arrival: 'Autumn 1347', lat: 31.20, lon: 29.92, note: 'Slave-trade vessels from Crimea introduced plague into port granaries.' },
+              { name: 'Cairo, Lower Egypt', type: 'City', arrival: 'Spring 1348', lat: 30.04, lon: 31.24, note: 'Peak daily mortality documented by historian al-Maqrizi.' }
+            ]
+          },
+          {
+            id: 'fra', name: 'Kingdom of France', short: 'France', isoNames: ['France'],
+            role: 'hub', coords: [2.3, 46.8], date: 'Nov 1347',
+            note: 'Entered via Marseille and spread northward along the Rhône corridor to Avignon and Paris.',
+            localities: [
+              { name: 'Marseille, Provence', type: 'City', arrival: 'Nov 1347', lat: 43.30, lon: 5.37, note: 'First Western European mainland port struck by Genoese vessels.' },
+              { name: 'Avignon, Vaucluse', type: 'County / District', arrival: 'Jan 1348', lat: 43.95, lon: 4.81, note: 'Papal seat where Guy de Chauliac distinguished bubonic and pneumonic forms.' },
+              { name: 'Paris, Île-de-France', type: 'State / Province', arrival: 'Summer 1348', lat: 48.86, lon: 2.35, note: 'University of Paris medical faculty issued its famous 1348 plague compendium.' }
+            ]
+          },
+          {
+            id: 'gbr', name: 'Kingdom of England', short: 'England', isoNames: ['United Kingdom'],
+            role: 'destination', coords: [-1.5, 52.3], date: 'Jun 1348',
+            note: 'Crossed the English Channel aboard Gascon wine ships into Dorset ports before reaching London.',
+            localities: [
+              { name: 'Melcombe Regis, Dorset', type: 'County / District', arrival: 'Jun 1348', lat: 50.61, lon: -2.45, note: 'Channel port where returning vessels from Calais first landed infected rats.' },
+              { name: 'London, Middlesex', type: 'City', arrival: 'Nov 1348', lat: 51.51, lon: -0.13, note: 'Emergency burial grounds consecrated at East Smithfield.' }
+            ]
+          }
+        ],
+        edges: [
+          { from: 'kgz', to: 'cri', tStart: 0.05, tEnd: 0.36, mode: 'Silk Road Caravans' },
+          { from: 'cri', to: 'tur', tStart: 0.36, tEnd: 0.48, mode: 'Black Sea Galleys' },
+          { from: 'tur', to: 'ita', tStart: 0.48, tEnd: 0.62, mode: 'Mediterranean Grain Ships' },
+          { from: 'tur', to: 'egy', tStart: 0.48, tEnd: 0.65, mode: 'Levant Maritime Trade' },
+          { from: 'ita', to: 'fra', tStart: 0.60, tEnd: 0.76, mode: 'Ligurian Coastal Shipping' },
+          { from: 'fra', to: 'gbr', tStart: 0.76, tEnd: 0.94, mode: 'Channel Wine Vessels' }
+        ]
+      },
+      {
+        id: 'tb',
+        category: 'Bacteria',
+        name: 'White Plague (Industrial Tuberculosis)',
+        agent: 'Mycobacterium tuberculosis',
+        span: '1780-1900',
+        originLabel: 'Industrial Britain',
+        r0: '1.8 – 2.4',
+        r0Num: 2.1,
+        cfr: 50,
+        cfrLabel: '~50% (pre-antibiotic era)',
+        vectorLabel: 'Airborne droplet nuclei',
+        biology: 'Obligate aerobic, acid-fast bacillus with a thick mycolic-acid cell envelope that resists macrophage phagolysosomal degradation, enabling decades-long latent granuloma persistence.',
+        citation: 'Sources: Koch, Berl. Klin. Wochenschr. (1882); Dubos & Dubos (1952).',
+        seriesUnit: 'London Phthisis Deaths per 100,000 / yr',
+        seriesSource: 'UK Registrar-General Bills of Mortality',
+        series: [
+          { label: '1780', val: 480 }, { label: '1800', val: 560 }, { label: '1820', val: 610 },
+          { label: '1840', val: 440 }, { label: '1860', val: 330 }, { label: '1880', val: 250 }, { label: '1900', val: 185 }
+        ],
+        summary: 'Crowded factory towns, poor ventilation, and malnutrition let TB spread through the air, and it killed about a quarter of adults in some industrial cities. Nicknamed "consumption," it was romanticized in the era\'s art and literature even as it killed writers and composers like Keats and Chopin. Robert Koch identified the bacterium in 1882, and sanatoriums promoted fresh air and rest as treatment. TB deaths dropped sharply from better housing and nutrition well before antibiotics arrived in the 1940s.',
+        waves: [
+          { t: 0.0, label: 'Phase I (1780–1820): British & Continental Mill Towns' },
+          { t: 0.45, label: 'Phase II (1820–1865): Transatlantic Port Cities' },
+          { t: 0.8, label: 'Phase III (1865–1900): Global Colonial & Pacific Ports' }
+        ],
+        nodes: [
+          {
+            id: 'gbr_tb', name: 'Great Britain (Industrial Belt)', short: 'Britain', isoNames: ['United Kingdom'],
+            role: 'origin', coords: [-2.2, 53.5], date: '1780',
+            note: 'Accounted for up to 1 in 4 deaths in early industrializing British cities.',
+            localities: [
+              { name: 'Manchester, Lancashire', type: 'County / District', arrival: '1785', lat: 53.48, lon: -2.24, note: 'Dense textile mill housing drove peak pulmonary consumption mortality.' },
+              { name: 'London, Greater London', type: 'City', arrival: '1780', lat: 51.51, lon: -0.13, note: 'Bills of Mortality documented relentless endemic phthisis across parishes.' }
+            ]
+          },
+          {
+            id: 'deu_tb', name: 'German States (Prussia)', short: 'Germany', isoNames: ['Germany'],
+            role: 'hub', coords: [13.4, 52.5], date: '1815',
+            note: 'Urban factory expansion coincided with Robert Koch’s 1882 isolation of the tubercle bacillus in Berlin.',
+            localities: [
+              { name: 'Berlin, Brandenburg', type: 'City', arrival: '1820', lat: 52.52, lon: 13.40, note: 'Site of Robert Koch’s landmark March 1882 discovery of M. tuberculosis.' },
+              { name: 'Ruhr Valley, Westphalia', type: 'State / Province', arrival: '1835', lat: 51.45, lon: 7.01, note: 'Coal and steel towns experienced severe respiratory mortality.' }
+            ]
+          },
+          {
+            id: 'usa_tb', name: 'United States (Northeast & West)', short: 'United States', isoNames: ['United States of America'],
+            role: 'hub', coords: [-74.0, 40.7], date: '1830',
+            note: 'Spread through Atlantic immigrant ports before spawning sanatorium colonies in the Adirondacks and Rockies.',
+            localities: [
+              { name: 'New York City, New York', type: 'City', arrival: '1830', lat: 40.71, lon: -74.01, note: 'Lower East Side tenement districts prompted Hermann Biggs’s public health reforms.' },
+              { name: 'Saranac Lake, Essex County', type: 'County / District', arrival: '1884', lat: 44.33, lon: -74.13, note: 'Edward Trudeau established the first North American open-air sanatorium.' },
+              { name: 'Denver, Colorado', type: 'State / Province', arrival: '1875', lat: 39.74, lon: -104.99, note: 'Arid high-altitude climate drew tens of thousands of "lungers" westward.' }
+            ]
+          },
+          {
+            id: 'bra_tb', name: 'Empire of Brazil', short: 'Brazil', isoNames: ['Brazil'],
+            role: 'destination', coords: [-43.2, -22.9], date: '1850',
+            note: 'Atlantic packet routes introduced European strains into rapidly growing coastal port cities.',
+            localities: [
+              { name: 'Rio de Janeiro, Rio Province', type: 'State / Province', arrival: '1850', lat: -22.91, lon: -43.17, note: 'Imperial capital recorded high pulmonary mortality among port workers.' },
+              { name: 'Salvador, Bahia', type: 'City', arrival: '1858', lat: -12.97, lon: -38.50, note: 'Major Atlantic maritime hub linking European and South American trade.' }
+            ]
+          },
+          {
+            id: 'jpn_tb', name: 'Meiji Japan', short: 'Japan', isoNames: ['Japan'],
+            role: 'destination', coords: [139.7, 35.7], date: '1875',
+            note: 'Rapid Meiji-era silk and cotton industrialization triggered an acute nationwide epidemic ("kekkaku").',
+            localities: [
+              { name: 'Tokyo Prefecture', type: 'State / Province', arrival: '1875', lat: 35.68, lon: 139.69, note: 'Urban dormitory workers carried infection back to rural prefectures.' },
+              { name: 'Osaka, Kansai Region', type: 'City', arrival: '1882', lat: 34.69, lon: 135.50, note: 'Industrial textile hub with elevated young-adult mortality.' }
+            ]
+          }
+        ],
+        edges: [
+          { from: 'gbr_tb', to: 'deu_tb', tStart: 0.08, tEnd: 0.42, mode: 'North Sea Steamers' },
+          { from: 'gbr_tb', to: 'usa_tb', tStart: 0.20, tEnd: 0.60, mode: 'Transatlantic Packets' },
+          { from: 'gbr_tb', to: 'bra_tb', tStart: 0.40, tEnd: 0.78, mode: 'South Atlantic Trade' },
+          { from: 'usa_tb', to: 'jpn_tb', tStart: 0.62, tEnd: 0.96, mode: 'Pacific Steamship Lines' }
+        ]
+      },
+      {
+        id: 'cholera',
+        category: 'Bacteria',
+        name: 'Third Cholera Pandemic',
+        agent: 'Vibrio cholerae O1 Classical',
+        span: '1846-1860',
+        originLabel: 'Ganges-Brahmaputra Delta',
+        r0: '2.0 – 2.6',
+        r0Num: 2.3,
+        cfr: 50,
+        cfrLabel: '~50% (untreated dehydration)',
+        vectorLabel: 'Fecal-oral / estuarine water',
+        biology: 'Comma-shaped, monotrichous Gram-negative bacterium. Secretes AB5 cholera toxin, constitutively activating adenylate cyclase (cAMP) in intestinal enterocytes and causing secretory diarrhea.',
+        citation: 'Sources: John Snow, On the Mode of Communication of Cholera (1855).',
+        seriesUnit: '1854 Broad Street Outbreak Daily Deaths',
+        seriesSource: 'John Snow / Parish of St. James Inquiry',
+        series: [
+          { label: 'Aug 30', val: 8 }, { label: 'Aug 31', val: 56 }, { label: 'Sep 1', val: 143 },
+          { label: 'Sep 2', val: 116 }, { label: 'Sep 4', val: 54 }, { label: 'Sep 8', val: 18 }, { label: 'Sep 14', val: 4 }
+        ],
+        summary: 'This was the deadliest of the cholera pandemics, spreading from India across Asia, Europe, and the Americas through contaminated water supplies. Russia alone lost over a million people. In 1854, John Snow mapped deaths around London\'s Broad Street pump and persuaded officials to remove its handle, a landmark in epidemiology. The crisis helped drive new sewer systems, and the Classical biotype was later replaced by El Tor in the seventh pandemic.',
+        waves: [
+          { t: 0.0, label: 'Phase I (1846–1848): Bengal, Persia & Russian Empire' },
+          { t: 0.45, label: 'Phase II (1848–1854): Western Europe & Broad Street Outbreak' },
+          { t: 0.78, label: 'Phase III (1854–1860): North American River Basins' }
+        ],
+        nodes: [
+          {
+            id: 'ind_ch', name: 'Bengal Presidency (Ganges Delta)', short: 'Bengal', isoNames: ['India', 'Bangladesh'],
+            role: 'origin', coords: [88.3, 22.6], date: '1846',
+            note: 'Endemic estuarine reservoir in the Sundarbans and Ganges-Brahmaputra delta.',
+            localities: [
+              { name: 'Calcutta (Kolkata), Bengal', type: 'City', arrival: '1846', lat: 22.57, lon: 88.36, note: 'Primary imperial port exporting contaminated bilge water along trade routes.' },
+              { name: 'Jessore District, Bengal', type: 'County / District', arrival: '1846', lat: 23.17, lon: 89.21, note: 'Deltaic riverine district long identified as an epidemic flashpoint.' }
+            ]
+          },
+          {
+            id: 'rus_ch', name: 'Russian Empire', short: 'Russia', isoNames: ['Russia'],
+            role: 'hub', coords: [37.6, 55.7], date: '1847',
+            note: 'Overland caravan routes through Persia and the Caspian carried cholera up the Volga River.',
+            localities: [
+              { name: 'Astrakhan Governorate', type: 'State / Province', arrival: 'Jul 1847', lat: 46.35, lon: 48.04, note: 'Caspian-Volga gateway where river barges carried infection northward.' },
+              { name: 'Moscow, Moscow Governorate', type: 'City', arrival: 'Sep 1847', lat: 55.75, lon: 37.62, note: 'Severe autumn epidemic before winter freeze slowed river transit.' }
+            ]
+          },
+          {
+            id: 'gbr_ch', name: 'United Kingdom (London)', short: 'Britain', isoNames: ['United Kingdom'],
+            role: 'hub', coords: [-0.13, 51.5], date: '1848 / 1854',
+            note: 'Site of Dr. John Snow’s landmark spatial epidemiology map proving waterborne transmission.',
+            localities: [
+              { name: 'Soho (Broad Street), London', type: 'County / District', arrival: 'Aug 1854', lat: 51.51, lon: -0.14, note: '616 deaths traced to a single contaminated groundwater well.' },
+              { name: 'Newcastle upon Tyne', type: 'City', arrival: 'Sep 1853', lat: 54.98, lon: -1.61, note: 'Tyne River port struck prior to the 1854 London surge.' }
+            ]
+          },
+          {
+            id: 'usa_ch', name: 'United States (Mississippi Basin)', short: 'United States', isoNames: ['United States of America'],
+            role: 'destination', coords: [-90.1, 29.9], date: 'Dec 1848',
+            note: 'Immigrant ships docking at New Orleans spread cholera rapidly up the Mississippi and Ohio rivers.',
+            localities: [
+              { name: 'New Orleans, Orleans Parish', type: 'County / District', arrival: 'Dec 1848', lat: 29.95, lon: -90.07, note: 'Packet ship Swanton arrived from Le Havre, igniting a Gulf Coast epidemic.' },
+              { name: 'St. Louis, Missouri', type: 'City', arrival: 'Jan 1849', lat: 38.63, lon: -90.20, note: 'Steamboat hub lost nearly 10% of its population in 1849.' }
+            ]
+          }
+        ],
+        edges: [
+          { from: 'ind_ch', to: 'rus_ch', tStart: 0.05, tEnd: 0.42, mode: 'Caspian & Volga Trade' },
+          { from: 'rus_ch', to: 'gbr_ch', tStart: 0.40, tEnd: 0.70, mode: 'Baltic Maritime Routes' },
+          { from: 'gbr_ch', to: 'usa_ch', tStart: 0.65, tEnd: 0.96, mode: 'Transatlantic Emigrant Ships' }
+        ]
+      },
+      {
+        id: 'syphilis',
+        category: 'Bacteria',
+        name: 'Great Pox (Early Modern Syphilis)',
+        agent: 'Treponema pallidum subsp. pallidum',
+        span: '1494-1515',
+        originLabel: 'Naples / Atlantic Ports',
+        r0: '2.2 – 2.8',
+        r0Num: 2.5,
+        cfr: 20,
+        cfrLabel: '~15–25% tertiary stage',
+        vectorLabel: 'Direct mucosal / congenital',
+        biology: 'Helical, motile spirochete with endoflagella in the periplasmic space and a paucity of outer-membrane proteins ("stealth pathogen"), enabling vascular dissemination and multi-stage latency.',
+        citation: 'Sources: Fracastoro, Syphilis sive morbus Gallicus (1530); Harper et al. (2008).',
+        seriesUnit: 'Recorded European Municipal Outbreaks (1494–1505)',
+        seriesSource: 'Early Modern Hospital & Civic Edicts',
+        series: [
+          { label: '1494', val: 2 }, { label: '1495', val: 14 }, { label: '1496', val: 29 },
+          { label: '1497', val: 41 }, { label: '1499', val: 35 }, { label: '1502', val: 24 }, { label: '1505', val: 18 }
+        ],
+        summary: 'The disease erupted across Europe after French troops besieged Naples in 1494, and soldiers carried it home across the continent. Early cases were severe, with painful pustules and rapid deaths, and each country blamed another by calling it the "French," "Neapolitan," or "Spanish" disease. Mercury was the common treatment, which caused its own harm. By the 1520s the disease had become milder and more chronic, and historians still debate whether it came from the Americas.',
+        waves: [
+          { t: 0.0, label: 'Phase I (1494–1495): Siege of Naples & Mercenary Dispersal' },
+          { t: 0.45, label: 'Phase II (1495–1500): France, Germany & Iberian Ports' },
+          { t: 0.8, label: 'Phase III (1498–1515): Cape Route to India & East Asia' }
+        ],
+        nodes: [
+          {
+            id: 'ita_sy', name: 'Kingdom of Naples', short: 'Naples', isoNames: ['Italy'],
+            role: 'origin', coords: [14.26, 40.85], date: '1494–1495',
+            note: 'Erupted among King Charles VIII’s multinational mercenary army besieging Naples.',
+            localities: [
+              { name: 'Naples, Campania', type: 'City', arrival: 'Feb 1495', lat: 40.85, lon: 14.27, note: 'First European clinical descriptions recorded during the French occupation.' },
+              { name: 'Venice, Veneto', type: 'State / Province', arrival: 'Mid 1495', lat: 45.44, lon: 12.32, note: 'Battle of Fornovo soldiers carried infection into northern Italian cities.' }
+            ]
+          },
+          {
+            id: 'fra_sy', name: 'France & Switzerland', short: 'France', isoNames: ['France', 'Switzerland'],
+            role: 'hub', coords: [4.8, 45.7], date: '1495',
+            note: 'Returning Swiss, French, and German landsknecht troops carried "morbus Gallicus" across the Alps.',
+            localities: [
+              { name: 'Lyon, Rhône', type: 'City', arrival: 'Autumn 1495', lat: 45.76, lon: 4.84, note: 'Major Alpine crossroads where demobilized soldiers dispersed.' },
+              { name: 'Paris, Île-de-France', type: 'State / Province', arrival: '1496', lat: 48.86, lon: 2.35, note: 'Parlement of Paris issued an edict expelling infected strangers in March 1497.' }
+            ]
+          },
+          {
+            id: 'prt_sy', name: 'Iberian Maritime Ports', short: 'Iberia', isoNames: ['Portugal', 'Spain'],
+            role: 'hub', coords: [-9.1, 38.7], date: '1494–1497',
+            note: 'Atlantic caravel fleets linked Seville and Lisbon directly to the Americas and Indian Ocean.',
+            localities: [
+              { name: 'Barcelona, Catalonia', type: 'State / Province', arrival: '1494', lat: 41.39, lon: 2.17, note: 'Physician Ruy Díaz de Isla treated sailors returning from Columbus’s fleet.' },
+              { name: 'Lisbon, Estremadura', type: 'City', arrival: '1497', lat: 38.72, lon: -9.14, note: 'Departure port for Vasco da Gama’s 1497 voyage to Calicut.' }
+            ]
+          },
+          {
+            id: 'ind_sy', name: 'Malabar Coast (India)', short: 'India', isoNames: ['India'],
+            role: 'destination', coords: [75.7, 11.2], date: '1498',
+            note: 'Introduced to Indian Ocean ports ("firangi roga") immediately following Portuguese naval arrival.',
+            localities: [
+              { name: 'Calicut (Kozhikode), Kerala', type: 'City', arrival: 'May 1498', lat: 11.25, lon: 75.78, note: 'First recorded South Asian appearance upon arrival of Portuguese vessels.' },
+              { name: 'Goa, Konkan Coast', type: 'County / District', arrival: '1510', lat: 15.30, lon: 74.12, note: 'Maritime hub linking Indian Ocean trade toward Canton and Nagasaki.' }
+            ]
+          }
+        ],
+        edges: [
+          { from: 'ita_sy', to: 'fra_sy', tStart: 0.08, tEnd: 0.45, mode: 'Alpine Mercenary March' },
+          { from: 'ita_sy', to: 'prt_sy', tStart: 0.15, tEnd: 0.55, mode: 'Western Mediterranean Galleys' },
+          { from: 'prt_sy', to: 'ind_sy', tStart: 0.55, tEnd: 0.96, mode: 'Cape of Good Hope Caravels' }
+        ]
+      },
+      {
+        id: 'leprosy',
+        category: 'Bacteria',
+        name: 'Medieval Leprosy (Hansen\'s Disease)',
+        agent: 'Mycobacterium leprae',
+        span: '1050-1350',
+        originLabel: 'Levant / E. Mediterranean',
+        r0: '1.1 – 1.4',
+        r0Num: 1.2,
+        cfr: 15,
+        cfrLabel: '~10–15% secondary sepsis',
+        vectorLabel: 'Prolonged respiratory / close contact',
+        biology: 'Obligate intracellular, acid-fast bacillus with a drastically reduced genome (~3.27 Mb) and 13-day doubling time. Exhibits tropism for Schwann cells in peripheral nerves and cooler skin tissues.',
+        citation: 'Sources: Schuenemann et al., Science (2013); Rawcliffe, Leprosy in Medieval England (2006).',
+        seriesUnit: 'Documented English Leprosaria Foundations / Half-Century',
+        seriesSource: 'Rawcliffe (2006) Monastic & Civic Charters',
+        series: [
+          { label: '1050', val: 4 }, { label: '1100', val: 38 }, { label: '1150', val: 96 },
+          { label: '1200', val: 118 }, { label: '1250', val: 72 }, { label: '1300', val: 31 }, { label: '1350', val: 11 }
+        ],
+        summary: 'Leprosy peaked in Europe during the High Middle Ages, when thousands of leprosaria were built to house those affected. Church and civic laws, including rules from the Third Lateran Council in 1179, imposed isolation and heavy stigma, though most people are naturally immune. The disease declined after about 1350, possibly because of the Black Death\'s huge mortality and cross-immunity from rising TB. It was later called Hansen\'s disease after Gerhard Hansen, who identified the bacterium in 1873.',
+        waves: [
+          { t: 0.0, label: 'Phase I (1050–1130): Levant Pilgrimage & Mediterranean Ports' },
+          { t: 0.45, label: 'Phase II (1130–1250): Peak European Leprosaria Construction' },
+          { t: 0.8, label: 'Phase III (1250–1350): North Sea & Scandinavian Trading Towns' }
+        ],
+        nodes: [
+          {
+            id: 'lev_lp', name: 'Levant & Eastern Mediterranean', short: 'Levant', isoNames: ['Israel', 'Lebanon', 'Syria'],
+            role: 'origin', coords: [35.2, 31.8], date: '1050',
+            note: 'Pilgrimage and Crusader traffic connected Eastern Mediterranean hospices with Western Europe.',
+            localities: [
+              { name: 'Jerusalem (Order of St. Lazarus)', type: 'City', arrival: '1098', lat: 31.78, lon: 35.22, note: 'Knights of St. Lazarus operated dedicated leper hospitals outside city walls.' },
+              { name: 'Acre, Galilee Coast', type: 'County / District', arrival: '1110', lat: 32.93, lon: 35.08, note: 'Major Crusader port linking Levantine and European shipping.' }
+            ]
+          },
+          {
+            id: 'fra_lp', name: 'Kingdom of France', short: 'France', isoNames: ['France'],
+            role: 'hub', coords: [2.3, 47.5], date: '1120',
+            note: 'Over 2,000 leprosaria ("maladreries") operated across French dioceses by the 13th century.',
+            localities: [
+              { name: 'Paris (Saint-Lazare), Île-de-France', type: 'State / Province', arrival: '1122', lat: 48.88, lon: 2.35, note: 'Royal leprosarium established along the northern road out of Paris.' },
+              { name: 'Rouen, Normandy', type: 'City', arrival: '1135', lat: 49.44, lon: 1.10, note: 'Mont-aux-Malades housed one of Normandy’s largest medieval infirmaries.' }
+            ]
+          },
+          {
+            id: 'gbr_lp', name: 'England & Scotland', short: 'Britain', isoNames: ['United Kingdom'],
+            role: 'hub', coords: [-1.2, 52.0], date: '1140',
+            note: 'Over 300 leper hospitals founded along Roman roads and Channel ports.',
+            localities: [
+              { name: 'Winchester, Hampshire', type: 'County / District', arrival: '1148', lat: 51.06, lon: -1.31, note: 'St. Mary Magdalen Hill excavations revealed classic osteological evidence.' },
+              { name: 'Canterbury, Kent', type: 'City', arrival: '1084', lat: 51.28, lon: 1.08, note: 'Harbledown hospital founded by Archbishop Lanfranc along the pilgrim road.' }
+            ]
+          },
+          {
+            id: 'nor_lp', name: 'Norway & Scandinavia', short: 'Norway', isoNames: ['Norway', 'Sweden'],
+            role: 'destination', coords: [5.3, 60.4], date: '1220',
+            note: 'Persisted in coastal Norwegian fishing communities until Armauer Hansen identified M. leprae in Bergen in 1873.',
+            localities: [
+              { name: 'Bergen, Vestland County', type: 'County / District', arrival: '1266', lat: 60.39, lon: 5.32, note: 'St. Jørgen’s Hospital later became the site of Hansen’s 1873 bacillus discovery.' },
+              { name: 'Trondheim, Trøndelag', type: 'State / Province', arrival: '1240', lat: 63.43, lon: 10.39, note: 'Northern medieval pilgrimage destination along the Atlantic coast.' }
+            ]
+          }
+        ],
+        edges: [
+          { from: 'lev_lp', to: 'fra_lp', tStart: 0.08, tEnd: 0.45, mode: 'Mediterranean Pilgrim Ships' },
+          { from: 'fra_lp', to: 'gbr_lp', tStart: 0.42, tEnd: 0.72, mode: 'Anglo-Norman Channel Trade' },
+          { from: 'gbr_lp', to: 'nor_lp', tStart: 0.68, tEnd: 0.96, mode: 'North Sea Stockfish Fleet' }
+        ]
+      },
+
+      // --- VIRUSES (5) ---
+      {
+        id: 'smallpox',
+        category: 'Virus',
+        name: 'Smallpox (Columbian Exchange)',
+        agent: 'Variola virus',
+        span: '1518-1535',
+        originLabel: 'Seville → Hispaniola',
+        r0: '5.0 – 7.0',
+        r0Num: 6.0,
+        cfr: 35,
+        cfrLabel: '~30–40% Variola major',
+        vectorLabel: 'Respiratory aerosols / fomites',
+        biology: 'Large (~200 kb) brick-shaped dsDNA orthopoxvirus that replicates entirely within host cell cytoplasm using virally encoded RNA polymerase and secretes virokines that block host complement and interferons.',
+        citation: 'Sources: Fenner et al., WHO Smallpox Eradication Monograph (1988); Crosby (1972).',
+        seriesUnit: 'Est. Central Mexican Population (Millions)',
+        seriesSource: 'Cook & Borah / McCaa Demographic Reconstructions',
+        series: [
+          { label: '1518', val: 25.2 }, { label: '1521', val: 16.8 }, { label: '1525', val: 13.5 },
+          { label: '1532', val: 10.2 }, { label: '1548', val: 6.3 }, { label: '1568', val: 2.6 }, { label: '1580', val: 1.9 }
+        ],
+        summary: 'Smallpox reached Hispaniola in 1518 and arrived in Mexico in 1520, spreading through populations with no prior immunity. It struck Tenochtitlan during the Spanish campaign and devastated the Aztec capital, and it likely moved ahead of the Spanish into the Inca Empire. Mortality was catastrophic in many communities, which weakened resistance to conquest. It was one of the most consequential disease events in history.',
+        waves: [
+          { t: 0.0, label: 'Phase I (1518–1519): Hispaniola & Greater Antilles' },
+          { t: 0.4, label: 'Phase II (1520–1521): Veracruz & Fall of Tenochtitlan' },
+          { t: 0.75, label: 'Phase III (1524–1533): Central America & Inca Empire' }
+        ],
+        nodes: [
+          {
+            id: 'esp_sp', name: 'Castile (Seville Port)', short: 'Spain', isoNames: ['Spain'],
+            role: 'origin', coords: [-5.9, 37.4], date: '1518',
+            note: 'Transatlantic caravels departing Seville and Cádiz carried infected crews across the Atlantic.',
+            localities: [
+              { name: 'Seville, Andalusia', type: 'State / Province', arrival: '1518', lat: 37.39, lon: -5.98, note: 'Casa de Contratación departure port for Caribbean convoys.' }
+            ]
+          },
+          {
+            id: 'dom_sp', name: 'Hispaniola & Cuba', short: 'Caribbean', isoNames: ['Dominican Republic', 'Haiti', 'Cuba'],
+            role: 'hub', coords: [-70.0, 18.8], date: 'Dec 1518',
+            note: 'First documented New World outbreak erupted in Santo Domingo in December 1518 before crossing to Cuba.',
+            localities: [
+              { name: 'Santo Domingo, Hispaniola', type: 'City', arrival: 'Dec 1518', lat: 18.49, lon: -69.93, note: 'Devastated Taíno populations within months of ship arrival.' },
+              { name: 'Santiago de Cuba, Oriente', type: 'State / Province', arrival: '1519', lat: 20.02, lon: -75.82, note: 'Staging port for Narváez’s 1520 expedition to Mexico.' }
+            ]
+          },
+          {
+            id: 'mex_sp', name: 'Mesoamerica (Aztec Empire)', short: 'Mexico', isoNames: ['Mexico'],
+            role: 'hub', coords: [-99.1, 19.4], date: 'May 1520',
+            note: 'Landed at Veracruz in May 1520 and swept inland to Tenochtitlan ("huey zahuatl").',
+            localities: [
+              { name: 'Veracruz, Gulf Coast', type: 'State / Province', arrival: 'May 1520', lat: 19.17, lon: -96.13, note: 'Entry port where infected expedition members landed.' },
+              { name: 'Tenochtitlan (Mexico City)', type: 'City', arrival: 'Sep 1520', lat: 19.43, lon: -99.13, note: '70-day epidemic killed Emperor Cuitláhuac and up to 40% of the valley population.' }
+            ]
+          },
+          {
+            id: 'per_sp', name: 'Andean Region (Inca Empire)', short: 'Peru', isoNames: ['Peru', 'Ecuador'],
+            role: 'destination', coords: [-75.0, -9.2], date: '1524–1527',
+            note: 'Spread ahead of Spanish columns along the Qhapaq Ñan road network, killing Emperor Huayna Capac.',
+            localities: [
+              { name: 'Quito, Northern Andes', type: 'City', arrival: '1525', lat: -0.18, lon: -78.47, note: 'Claimed Emperor Huayna Capac, triggering the Inca succession war.' },
+              { name: 'Cusco, Cusco Region', type: 'State / Province', arrival: '1527', lat: -13.53, lon: -71.97, note: 'Imperial capital destabilized prior to Pizarro’s 1532 arrival.' }
+            ]
+          }
+        ],
+        edges: [
+          { from: 'esp_sp', to: 'dom_sp', tStart: 0.04, tEnd: 0.35, mode: 'Atlantic Treasure Fleet' },
+          { from: 'dom_sp', to: 'mex_sp', tStart: 0.35, tEnd: 0.65, mode: 'Gulf of Mexico Expedition' },
+          { from: 'mex_sp', to: 'per_sp', tStart: 0.65, tEnd: 0.96, mode: 'Isthmus & Qhapaq Ñan Roads' }
+        ]
+      },
+      {
+        id: 'h1n1',
+        category: 'Virus',
+        name: '1918 Influenza Pandemic (H1N1)',
+        agent: 'Influenza A virus (H1N1)',
+        span: 'March 1918-April 1920',
+        originLabel: 'Kansas / Western Front',
+        r0: '1.8 – 2.2',
+        r0Num: 2.0,
+        cfr: 3,
+        cfrLabel: '~2.5–3.0% (W-shaped age curve)',
+        vectorLabel: 'Respiratory droplets / aerosols',
+        biology: 'Segmented negative-sense ssRNA orthomyxovirus (8 gene segments). Avian-like hemagglutinin (HA) and PB1-F2 virulence factor triggered severe alveolar cytokine storms and secondary bacterial pneumonia in young adults.',
+        citation: 'Sources: Taubenberger & Morens, Emerg. Infect. Dis. (2006); UK Ministry of Health (1920).',
+        seriesUnit: '1918–1919 London & NYC Weekly Influenza Deaths / 1,000',
+        seriesSource: 'Taubenberger & Morens (2006) Weekly Mortality Series',
+        series: [
+          { label: 'Jun 18', val: 3.2 }, { label: 'Jul 18', val: 7.8 }, { label: 'Sep 18', val: 4.1 },
+          { label: 'Nov 18', val: 24.6 }, { label: 'Dec 18', val: 11.4 }, { label: 'Feb 19', val: 13.8 }, { label: 'Apr 19', val: 2.9 }
+        ],
+        summary: 'The first wave appeared in spring 1918, but a far deadlier second wave in the fall killed millions in a matter of weeks. About a third of the world\'s population was infected and an estimated 50 million died, with unusually high mortality among healthy young adults. Many deaths came from secondary bacterial pneumonia, and wartime troop movements helped it spread. Scientists reconstructed the virus in the 2000s from preserved tissue, including samples from Alaskan permafrost.',
+        waves: [
+          { t: 0.0, label: 'Phase I (Spring 1918): Military Camps & Trench Fronts' },
+          { t: 0.42, label: 'Phase II (Aug–Nov 1918): Lethal Autumn Mutation Surge' },
+          { t: 0.8, label: 'Phase III (1919–1920): Post-War Demobilization Echo' }
+        ],
+        nodes: [
+          {
+            id: 'usa_flu', name: 'United States (Midwest & East)', short: 'United States', isoNames: ['United States of America'],
+            role: 'origin', coords: [-96.8, 39.1], date: 'Mar 1918',
+            note: 'First recorded military cluster at Camp Funston, Kansas in March 1918 before troop ships crossed the Atlantic.',
+            localities: [
+              { name: 'Camp Funston, Riley County, KS', type: 'County / District', arrival: 'Mar 4, 1918', lat: 39.11, lon: -96.76, note: 'Over 1,100 soldiers hospitalized within three weeks.' },
+              { name: 'Philadelphia, Pennsylvania', type: 'City', arrival: 'Sep 28, 1918', lat: 39.95, lon: -75.17, note: 'Liberty Loan parade preceded 12,000+ deaths in six weeks.' },
+              { name: 'Boston, Massachusetts', type: 'State / Province', arrival: 'Aug 27, 1918', lat: 42.36, lon: -71.06, note: 'Commonwealth Pier naval outbreak marked the start of the lethal second wave.' }
+            ]
+          },
+          {
+            id: 'fra_flu', name: 'France (Western Front Ports)', short: 'France', isoNames: ['France'],
+            role: 'hub', coords: [-4.5, 48.4], date: 'Apr / Aug 1918',
+            note: 'Allied disembarkation ports at Brest and Bordeaux acted as primary European amplification nodes.',
+            localities: [
+              { name: 'Brest, Finistère Department', type: 'County / District', arrival: 'Aug 1918', lat: 48.39, lon: -4.49, note: 'Primary American Expeditionary Forces port experienced severe autumn surge.' },
+              { name: 'Paris, Île-de-France', type: 'City', arrival: 'May 1918', lat: 48.86, lon: 2.35, note: 'Rail hub linking Western Front trenches to civilian departments.' }
+            ]
+          },
+          {
+            id: 'sle_flu', name: 'Sierra Leone (Freetown)', short: 'Sierra Leone', isoNames: ['Sierra Leone'],
+            role: 'hub', coords: [-13.2, 8.5], date: 'Aug 1918',
+            note: 'HMS Mantua docked at Freetown coal station, seeding West and Southern Africa.',
+            localities: [
+              { name: 'Freetown, Western Area', type: 'City', arrival: 'Aug 15, 1918', lat: 8.48, lon: -13.23, note: 'Coaling port infected 60% of dockworkers within two weeks.' }
+            ]
+          },
+          {
+            id: 'ind_flu', name: 'British India (Bombay)', short: 'India', isoNames: ['India'],
+            role: 'destination', coords: [72.8, 19.1], date: 'May / Sep 1918',
+            note: 'Troopship SS City of Exeter arrived at Bombay; railway lines carried infection across India (14M–18M deaths).',
+            localities: [
+              { name: 'Bombay (Mumbai), Maharashtra', type: 'City', arrival: 'May 29, 1918', lat: 19.08, lon: 72.88, note: 'Troop transport arrival seeded the Great Indian Peninsular Railway.' },
+              { name: 'Punjab Province', type: 'State / Province', arrival: 'Oct 1918', lat: 31.15, lon: 75.34, note: 'Suffered one of the highest regional mortality rates globally.' }
+            ]
+          }
+        ],
+        edges: [
+          { from: 'usa_flu', to: 'fra_flu', tStart: 0.06, tEnd: 0.38, mode: 'Allied Troop Convoys' },
+          { from: 'fra_flu', to: 'sle_flu', tStart: 0.40, tEnd: 0.65, mode: 'Royal Navy Coaling Route' },
+          { from: 'sle_flu', to: 'ind_flu', tStart: 0.62, tEnd: 0.94, mode: 'Suez & Indian Ocean Transports' }
+        ]
+      },
+      {
+        id: 'hiv',
+        category: 'Virus',
+        name: 'HIV/AIDS Global Pandemic',
+        agent: 'HIV-1',
+        span: '1920-Present',
+        originLabel: 'Sangha / Congo River Basin',
+        r0: '2.0 – 4.0',
+        r0Num: 3.0,
+        cfr: 80,
+        cfrLabel: '~80–90% (without ART)',
+        vectorLabel: 'Sexual / parenteral / perinatal',
+        biology: 'Diploid positive-sense ssRNA lentivirus encoding reverse transcriptase and integrase. Binds CD4 and CCR5/CXCR4 coreceptors on helper T-lymphocytes, causing progressive cellular immunodeficiency.',
+        citation: 'Sources: Worobey et al., Science (2014); UNAIDS Global HIV & AIDS Statistics.',
+        seriesUnit: 'Global Annual AIDS-Related Deaths (Millions)',
+        seriesSource: 'UNAIDS Epidemiological Estimates',
+        series: [
+          { label: '1990', val: 0.32 }, { label: '1995', val: 0.98 }, { label: '2000', val: 1.54 },
+          { label: '2004', val: 1.96 }, { label: '2010', val: 1.38 }, { label: '2015', val: 0.94 }, { label: '2022', val: 0.63 }
+        ],
+        summary: 'Genetic studies trace the virus to a chimpanzee virus that jumped to humans in Central Africa, with the pandemic strain emerging around Kinshasa in the 1920s. It went unrecognized until 1981, when doctors noticed clusters of rare infections, and the virus was identified in 1983. It has killed roughly 40 million people. Antiretroviral therapy, available since 1996, turned HIV into a manageable condition for people with access to treatment.',
+        waves: [
+          { t: 0.0, label: 'Phase I (1920–1960): Congo Basin River & Rail Network' },
+          { t: 0.45, label: 'Phase II (1966–1981): Caribbean & North American Hubs' },
+          { t: 0.8, label: 'Phase III (1981–Present): Sub-Saharan & Global Diffusion' }
+        ],
+        nodes: [
+          {
+            id: 'cod_hiv', name: 'Congo River Basin (Kinshasa)', short: 'DR Congo', isoNames: ['Dem. Rep. Congo', 'Cameroon', 'Congo'],
+            role: 'origin', coords: [15.3, -4.3], date: '1920',
+            note: 'Molecular clock phylogenetics trace HIV-1 Group M emergence to 1920s Kinshasa (Léopoldville).',
+            localities: [
+              { name: 'Kinshasa (Léopoldville)', type: 'City', arrival: '1920', lat: -4.32, lon: 15.31, note: 'Colonial rail and river hub where Group M diversified.' },
+              { name: 'Sangha River Basin, East Region', type: 'State / Province', arrival: '1908–1920', lat: 2.50, lon: 15.80, note: 'Southeastern Cameroon forest zone of initial chimpanzee-to-human spillover.' }
+            ]
+          },
+          {
+            id: 'hti_hiv', name: 'Haiti (Port-au-Prince)', short: 'Haiti', isoNames: ['Haiti'],
+            role: 'hub', coords: [-72.3, 18.5], date: '1966',
+            note: 'Introduced by returning Francophone professionals working in post-independence Congo during the 1960s.',
+            localities: [
+              { name: 'Port-au-Prince, Ouest', type: 'City', arrival: '1966', lat: 18.54, lon: -72.34, note: 'Phylogenetic stepping-stone between Central Africa and North America.' }
+            ]
+          },
+          {
+            id: 'usa_hiv', name: 'United States (Coastal Metros)', short: 'United States', isoNames: ['United States of America'],
+            role: 'hub', coords: [-74.0, 40.7], date: '1970 / 1981',
+            note: 'Circulated silently in New York and San Francisco during the 1970s before clinical recognition in June 1981.',
+            localities: [
+              { name: 'New York City, New York', type: 'City', arrival: '1970', lat: 40.71, lon: -74.01, note: 'Primary North American amplification hub in the 1970s.' },
+              { name: 'San Francisco, California', type: 'City', arrival: '1976', lat: 37.77, lon: -122.42, note: 'Early clinical epicenter and hub of community activism.' },
+              { name: 'Los Angeles County, CA', type: 'County / District', arrival: '1981', lat: 34.05, lon: -118.24, note: 'Site of the June 5, 1981 CDC MMWR report identifying the syndrome.' }
+            ]
+          },
+          {
+            id: 'zaf_hiv', name: 'Southern & East Africa', short: 'South Africa', isoNames: ['South Africa', 'Uganda', 'Kenya'],
+            role: 'destination', coords: [28.0, -26.2], date: '1982',
+            note: 'Long-haul trucking and migrant labor corridors drove severe Sub-Saharan prevalence in the 1980s–1990s.',
+            localities: [
+              { name: 'Rakai District, Central Region', type: 'County / District', arrival: '1982', lat: -0.71, lon: 31.40, note: 'Lake Victoria trading towns where "Slim disease" was first documented.' },
+              { name: 'KwaZulu-Natal Province', type: 'State / Province', arrival: '1985', lat: -29.86, lon: 31.02, note: 'Coastal port and highway corridor experiencing acute epidemic growth.' }
+            ]
+          }
+        ],
+        edges: [
+          { from: 'cod_hiv', to: 'hti_hiv', tStart: 0.12, tEnd: 0.45, mode: 'Kinshasa–Port-au-Prince Air Link' },
+          { from: 'hti_hiv', to: 'usa_hiv', tStart: 0.45, tEnd: 0.72, mode: 'Caribbean–US Aviation' },
+          { from: 'cod_hiv', to: 'zaf_hiv', tStart: 0.35, tEnd: 0.92, mode: 'Trans-African Highway Corridors' }
+        ]
+      },
+      {
+        id: 'polio',
+        category: 'Virus',
+        name: '20th-Century Polio Epidemics',
+        agent: 'Poliovirus, Enterovirus C',
+        span: '1905-1962',
+        originLabel: 'Stockholm & Småland, Sweden',
+        r0: '5.0 – 7.0',
+        r0Num: 6.0,
+        cfr: 10,
+        cfrLabel: '~5–10% of paralytic cases',
+        vectorLabel: 'Fecal-oral / pharyngeal',
+        biology: 'Non-enveloped, icosahedral positive-sense ssRNA picornavirus (~7.5 kb) binding the CD155 (PVR) receptor. Invades anterior horn motor neurons of the spinal cord in ~0.5–1% of infections.',
+        citation: 'Sources: Wickman (1907); CDC National Notifiable Diseases Surveillance System.',
+        seriesUnit: 'United States Reported Polio Cases (Thousands)',
+        seriesSource: 'CDC Historical Surveillance (1916–1960)',
+        series: [
+          { label: '1916', val: 27.3 }, { label: '1927', val: 10.5 }, { label: '1935', val: 10.8 },
+          { label: '1946', val: 25.6 }, { label: '1952', val: 57.8 }, { label: '1955', val: 28.9 }, { label: '1960', val: 3.1 }
+        ],
+        summary: 'Large epidemics began in Sweden in 1905, and the 1916 outbreak in New York City killed about 6,000 people, mostly children. Most infections cause no symptoms, but in a small share the virus attacks motor neurons and causes permanent paralysis, which led to the iron lung. The U.S. peaked at roughly 58,000 cases in 1952. Salk\'s injected vaccine arrived in 1955 and Sabin\'s oral vaccine was licensed in 1961 and 1962, driving cases down dramatically.',
+        waves: [
+          { t: 0.0, label: 'Phase I (1905–1915): Swedish Clinical Identification' },
+          { t: 0.42, label: 'Phase II (1916–1945): Northeastern US Urban Epidemics' },
+          { t: 0.78, label: 'Phase III (1946–1962): Post-War Global Peak & Vaccination' }
+        ],
+        nodes: [
+          {
+            id: 'swe_po', name: 'Sweden (Stockholm & Småland)', short: 'Sweden', isoNames: ['Sweden'],
+            role: 'origin', coords: [18.0, 59.3], date: '1905',
+            note: 'Ivar Wickman’s 1905 study of over 1,000 Swedish cases proved person-to-person contagion.',
+            localities: [
+              { name: 'Stockholm County', type: 'County / District', arrival: '1905', lat: 59.33, lon: 18.07, note: 'First large-scale epidemiological mapping of epidemic poliomyelitis.' },
+              { name: 'Småland Province', type: 'State / Province', arrival: '1905', lat: 57.10, lon: 14.90, note: 'Rural parish clusters revealed asymptomatic carriers.' }
+            ]
+          },
+          {
+            id: 'usa_po', name: 'United States (New York & Midwest)', short: 'United States', isoNames: ['United States of America'],
+            role: 'hub', coords: [-74.0, 40.7], date: '1916 / 1952',
+            note: 'The 1916 New York outbreak (27,000 cases) and 1952 peak (57,628 cases) spurred the March of Dimes and Salk vaccine.',
+            localities: [
+              { name: 'Brooklyn, Kings County, NY', type: 'County / District', arrival: 'Jun 1916', lat: 40.68, lon: -73.94, note: 'Epicenter of the 1916 epidemic with over 2,000 deaths in NYC alone.' },
+              { name: 'Pittsburgh, Pennsylvania', type: 'City', arrival: '1953', lat: 40.44, lon: -79.99, note: 'Jonas Salk developed the inactivated polio vaccine (IPV) at Univ. of Pittsburgh.' }
+            ]
+          },
+          {
+            id: 'dnk_po', name: 'Denmark (Copenhagen)', short: 'Denmark', isoNames: ['Denmark'],
+            role: 'hub', coords: [12.5, 55.7], date: '1952',
+            note: 'The 1952 Copenhagen epidemic led Bjørn Ibsen to invent positive-pressure mechanical ventilation and modern ICUs.',
+            localities: [
+              { name: 'Copenhagen, Capital Region', type: 'City', arrival: 'Aug 1952', lat: 55.68, lon: 12.57, note: 'Blegdam Hospital cut bulbar polio mortality from 87% to 25% using manual bag ventilation.' }
+            ]
+          },
+          {
+            id: 'aus_po', name: 'Australia & New Zealand', short: 'Australia', isoNames: ['Australia', 'New Zealand'],
+            role: 'destination', coords: [144.9, -37.8], date: '1937',
+            note: 'Major southern hemisphere summer outbreaks prompted Sister Elizabeth Kenny’s physical therapy innovations.',
+            localities: [
+              { name: 'Melbourne, Victoria', type: 'State / Province', arrival: '1937', lat: -37.81, lon: 144.96, note: 'Over 2,000 cases recorded during the 1937–1938 Victorian epidemic.' }
+            ]
+          }
+        ],
+        edges: [
+          { from: 'swe_po', to: 'usa_po', tStart: 0.10, tEnd: 0.45, mode: 'North Atlantic Maritime Links' },
+          { from: 'swe_po', to: 'dnk_po', tStart: 0.35, tEnd: 0.68, mode: 'Baltic & Øresund Transit' },
+          { from: 'usa_po', to: 'aus_po', tStart: 0.55, tEnd: 0.92, mode: 'Trans-Pacific Steamers' }
+        ]
+      },
+      {
+        id: 'covid',
+        category: 'Virus',
+        name: 'COVID-19 Global Pandemic',
+        agent: 'SARS-CoV-2, Betacoronavirus',
+        span: 'December 2019-2023',
+        originLabel: 'Wuhan, Hubei, China',
+        r0: '2.5 – 9.5',
+        r0Num: 5.8,
+        cfr: 1.2,
+        cfrLabel: '~1.0–2.0% (pre-Omicron IFR ~0.7%)',
+        vectorLabel: 'Airborne aerosols / droplets',
+        biology: 'Enveloped positive-sense ssRNA betacoronavirus (~29.9 kb) with an exonuclease-proofread replicase. Trimeric Spike (S) glycoprotein binds human ACE2 following TMPRSS2/furin cleavage.',
+        citation: 'Sources: Zhu et al., N. Engl. J. Med. (2020); WHO COVID-19 Dashboard.',
+        seriesUnit: 'Global Monthly Confirmed Cases (Millions)',
+        seriesSource: 'WHO COVID-19 Surveillance Dashboard',
+        series: [
+          { label: 'Mar 20', val: 0.8 }, { label: 'Aug 20', val: 7.9 }, { label: 'Jan 21', val: 19.4 },
+          { label: 'May 21', val: 18.2 }, { label: 'Jan 22', val: 90.3 }, { label: 'Jul 22', val: 28.5 }, { label: 'Dec 22', val: 42.1 }
+        ],
+        summary: 'The virus emerged in Wuhan, China, and spread worldwide, and the WHO declared a pandemic on March 11, 2020. It spreads mainly through respiratory droplets and aerosols, and illness ranges from mild to fatal, especially in older adults. The first mRNA vaccines were authorized in December 2020, less than a year after the virus was identified. The WHO ended the global health emergency in May 2023, and the virus still circulates in new variants.',
+        waves: [
+          { t: 0.0, label: 'Phase I (Dec 2019–Jan 2020): Wuhan & East Asian Rail/Air Hubs' },
+          { t: 0.35, label: 'Phase II (Feb–Mar 2020): Lombardy, Tehran & New York Surge' },
+          { t: 0.72, label: 'Phase III (2020–2022): Global Variants & Synchronous Waves' }
+        ],
+        nodes: [
+          {
+            id: 'chn_cv', name: 'China (Wuhan, Hubei)', short: 'China', isoNames: ['China'],
+            role: 'origin', coords: [114.3, 30.6], date: 'Dec 2019',
+            note: 'First identified in Wuhan in December 2019 prior to Lunar New Year travel.',
+            localities: [
+              { name: 'Wuhan, Hubei Province', type: 'City', arrival: 'Dec 2019', lat: 30.59, lon: 114.31, note: 'Initial cluster and January 23, 2020 metropolitan cordon sanitaire.' },
+              { name: 'Huanggang Prefecture, Hubei', type: 'County / District', arrival: 'Jan 2020', lat: 30.45, lon: 114.87, note: 'Adjacent Yangtze prefecture heavily impacted during early January.' }
+            ]
+          },
+          {
+            id: 'ita_cv', name: 'Italy (Lombardy)', short: 'Italy', isoNames: ['Italy'],
+            role: 'hub', coords: [9.2, 45.5], date: 'Feb 2020',
+            note: 'First major European outbreak detected in Codogno, Lombardy on February 20, 2020.',
+            localities: [
+              { name: 'Codogno, Lodi Province', type: 'County / District', arrival: 'Feb 20, 2020', lat: 45.16, lon: 9.70, note: 'First locally transmitted Italian case identified; placed under red-zone quarantine.' },
+              { name: 'Bergamo, Lombardy Region', type: 'State / Province', arrival: 'Feb 23, 2020', lat: 45.70, lon: 9.67, note: 'Experienced acute hospital overload in March 2020.' }
+            ]
+          },
+          {
+            id: 'usa_cv', name: 'United States (Seattle & NYC)', short: 'United States', isoNames: ['United States of America'],
+            role: 'hub', coords: [-74.0, 40.7], date: 'Jan / Mar 2020',
+            note: 'Pacific coast introductions in Washington were followed by massive European-seeded transmission in New York.',
+            localities: [
+              { name: 'Snohomish & King County, WA', type: 'County / District', arrival: 'Jan 20, 2020', lat: 47.61, lon: -122.33, note: 'First confirmed US case and Kirkland long-term care outbreak.' },
+              { name: 'Queens & Manhattan, NYC', type: 'City', arrival: 'Mar 1, 2020', lat: 40.73, lon: -73.79, note: 'Spring 2020 North American epicenter seeded largely via European flights.' },
+              { name: 'Santa Clara County, CA', type: 'County / District', arrival: 'Feb 2020', lat: 37.35, lon: -121.95, note: 'Site of early community transmission and March 2020 Bay Area shelter-in-place.' }
+            ]
+          },
+          {
+            id: 'bra_cv', name: 'Brazil (São Paulo & Amazonas)', short: 'Brazil', isoNames: ['Brazil'],
+            role: 'destination', coords: [-46.6, -23.5], date: 'Feb 26, 2020',
+            note: 'First South American case confirmed in São Paulo after travel from northern Italy.',
+            localities: [
+              { name: 'São Paulo, São Paulo State', type: 'State / Province', arrival: 'Feb 26, 2020', lat: -23.55, lon: -46.63, note: 'First confirmed Latin American case; major aviation gateway.' },
+              { name: 'Manaus, Amazonas', type: 'City', arrival: 'Mar 2020', lat: -3.12, lon: -60.02, note: 'Amazon river hub severely hit during the 2020 and Gamma (P.1) waves.' }
+            ]
+          }
+        ],
+        edges: [
+          { from: 'chn_cv', to: 'ita_cv', tStart: 0.08, tEnd: 0.36, mode: 'Wuhan–Milan Direct Flights' },
+          { from: 'chn_cv', to: 'usa_cv', tStart: 0.10, tEnd: 0.42, mode: 'Trans-Pacific Aviation' },
+          { from: 'ita_cv', to: 'usa_cv', tStart: 0.34, tEnd: 0.56, mode: 'Transatlantic Air Corridors' },
+          { from: 'ita_cv', to: 'bra_cv', tStart: 0.36, tEnd: 0.65, mode: 'Milan–São Paulo Flights' }
+        ]
+      }
+    ];
+
+    // =========================================================================
+    // 2. APPLICATION STATE & DOM REFERENCES
+    // =========================================================================
+    const state = {
+      view: 'atlas',
+      categoryFilter: 'all',
+      diseaseId: 'plague',
+      drawerOpen: false,
+      progress: 1.0,
+      playing: true,
+      speed: 1,
+      lastFrameTime: 0,
+      selectedNodeId: null,
+      hoveredNodeId: null,
+      hoveredLocality: null,
+      locTypeFilter: 'ALL',
+      worldGeo: null,
+      countriesFeatures: [],
+      baseCanvas: document.createElement('canvas'),
+      baseDirty: true,
+      width: 0,
+      height: 0,
+      dpr: Math.min(window.devicePixelRatio || 1, 2),
+      transform: d3.zoomIdentity,
+      projectedNodes: {},
+      edgeLUTs: []
+    };
+
+    const mapStage = document.getElementById('mapStage');
+    const mapCanvas = document.getElementById('mapCanvas');
+    const ctx = mapCanvas.getContext('2d');
+    const baseCtx = state.baseCanvas.getContext('2d');
+
+    const projection = d3.geoNaturalEarth1();
+    const pathGenerator = d3.geoPath(projection, baseCtx);
+    const livePathGenerator = d3.geoPath(projection, ctx);
+
+    function currentDisease() {
+      return DISEASES.find(d => d.id === state.diseaseId) || DISEASES[0];
+    }
+
+    function filteredDiseasesList() {
+      return DISEASES.filter(d => state.categoryFilter === 'all' || d.category === state.categoryFilter);
+    }
+
+    function isMobileViewport() {
+      return window.innerWidth <= 820;
+    }
+
+    // =========================================================================
+    // 3. ARC-LENGTH PARAMETERIZED CURVE LUT (64 EQUIDISTANT SEGMENTS)
+    // =========================================================================
+    function buildArcLengthLUT(p0, p2, samples = 64) {
+      const dx = p2[0] - p0[0];
+      const dy = p2[1] - p0[1];
+      const dist = Math.hypot(dx, dy);
+      if (dist < 1) {
+        return { pts: [p0, p2], cumLen: [0, 1], totalLen: 1 };
+      }
+      const mx = (p0[0] + p2[0]) * 0.5;
+      const my = (p0[1] + p2[1]) * 0.5;
+      let nx = -dy / dist;
+      let ny = dx / dist;
+      if (ny > 0) { nx = -nx; ny = -ny; }
+      const lift = Math.min(dist * 0.22, 95);
+      const p1 = [mx + nx * lift, my + ny * lift];
+
+      const rawPts = [];
+      const cumLen = [0];
+      let total = 0;
+      for (let i = 0; i <= samples; i++) {
+        const t = i / samples;
+        const omt = 1 - t;
+        const x = omt * omt * p0[0] + 2 * omt * t * p1[0] + t * t * p2[0];
+        const y = omt * omt * p0[1] + 2 * omt * t * p1[1] + t * t * p2[1];
+        rawPts.push([x, y]);
+        if (i > 0) {
+          total += Math.hypot(x - rawPts[i - 1][0], y - rawPts[i - 1][1]);
+          cumLen.push(total);
+        }
+      }
+      const uniformPts = [rawPts[0]];
+      let segIdx = 0;
+      for (let k = 1; k < samples; k++) {
+        const target = (k / samples) * total;
+        while (segIdx < samples - 1 && cumLen[segIdx + 1] < target) segIdx++;
+        const segStart = cumLen[segIdx];
+        const segSpan = Math.max(1e-5, cumLen[segIdx + 1] - segStart);
+        const alpha = (target - segStart) / segSpan;
+        uniformPts.push([
+          rawPts[segIdx][0] + (rawPts[segIdx + 1][0] - rawPts[segIdx][0]) * alpha,
+          rawPts[segIdx][1] + (rawPts[segIdx + 1][1] - rawPts[segIdx][1]) * alpha
+        ]);
+      }
+      uniformPts.push(rawPts[samples]);
+      return { pts: uniformPts, totalLen: total };
+    }
+
+    function recomputeRouteGeometry() {
+      const dis = currentDisease();
+      state.projectedNodes = {};
+      dis.nodes.forEach(n => {
+        const p = projection(n.coords);
+        if (p) {
+          state.projectedNodes[n.id] = [
+            p[0] * state.transform.k + state.transform.x,
+            p[1] * state.transform.k + state.transform.y
+          ];
+        }
+      });
+      state.edgeLUTs = dis.edges.map(e => {
+        const p0 = state.projectedNodes[e.from];
+        const p2 = state.projectedNodes[e.to];
+        if (!p0 || !p2) return null;
+        return { ...e, lut: buildArcLengthLUT(p0, p2, 64) };
+      }).filter(Boolean);
+    }
+
+    // =========================================================================
+    // 4. OFFSCREEN STATIC MAP BUFFER (60FPS RENDERING)
+    // =========================================================================
+    function renderStaticBaseMap() {
+      const w = state.width;
+      const h = state.height;
+      const dpr = state.dpr;
+      state.baseCanvas.width = w * dpr;
+      state.baseCanvas.height = h * dpr;
+
+      baseCtx.save();
+      baseCtx.scale(dpr, dpr);
+
+      baseCtx.fillStyle = '#9eb8c7';
+      baseCtx.fillRect(0, 0, w, h);
+
+      baseCtx.save();
+      baseCtx.translate(state.transform.x, state.transform.y);
+      baseCtx.scale(state.transform.k, state.transform.k);
+
+      const graticule = d3.geoGraticule().step([20, 20]);
+      baseCtx.beginPath();
+      pathGenerator(graticule());
+      baseCtx.strokeStyle = 'rgba(34, 31, 27, 0.13)';
+      baseCtx.lineWidth = 0.6 / state.transform.k;
+      baseCtx.stroke();
+
+      if (state.countriesFeatures.length) {
+        baseCtx.beginPath();
+        state.countriesFeatures.forEach(f => pathGenerator(f));
+        baseCtx.strokeStyle = 'rgba(222, 238, 245, 0.72)';
+        baseCtx.lineWidth = 5.5 / state.transform.k;
+        baseCtx.lineJoin = 'round';
+        baseCtx.stroke();
+
+        baseCtx.strokeStyle = 'rgba(205, 224, 232, 0.45)';
+        baseCtx.lineWidth = 10.5 / state.transform.k;
+        baseCtx.stroke();
+
+        baseCtx.fillStyle = '#efe6cf';
+        baseCtx.fill();
+
+        baseCtx.strokeStyle = '#6f6556';
+        baseCtx.lineWidth = 0.65 / state.transform.k;
+        baseCtx.stroke();
+      }
+      baseCtx.restore();
+
+      baseCtx.strokeStyle = '#221f1b';
+      baseCtx.lineWidth = 1.2;
+      baseCtx.strokeRect(4, 4, w - 8, h - 8);
+
+      if (!isMobileViewport()) {
+        baseCtx.fillStyle = 'rgba(34, 31, 27, 0.65)';
+        baseCtx.font = '9px "IBM Plex Mono", monospace';
+        [-60, -30, 0, 30, 60].forEach(lat => {
+          const pt = projection([0, lat]);
+          if (!pt) return;
+          const sy = pt[1] * state.transform.k + state.transform.y;
+          if (sy > 18 && sy < h - 90) {
+            const lbl = lat === 0 ? '0°' : `${Math.abs(lat)}°${lat > 0 ? 'N' : 'S'}`;
+            baseCtx.fillText(lbl, 10, sy + 3);
+          }
+        });
+        [-120, -60, 0, 60, 120].forEach(lon => {
+          const pt = projection([lon, 0]);
+          if (!pt) return;
+          const sx = pt[0] * state.transform.k + state.transform.x;
+          if (sx > 24 && sx < w - 34) {
+            const lbl = lon === 0 ? '0°' : `${Math.abs(lon)}°${lon > 0 ? 'E' : 'W'}`;
+            baseCtx.fillText(lbl, sx - 10, 16);
+          }
+        });
+      }
+
+      baseCtx.restore();
+      state.baseDirty = false;
+    }
+
+    // =========================================================================
+    // 5. ZERO-OVERLAP 8-DIRECTIONAL LABEL SOLVER WITH HAIRLINE LEADER LINES
+    // =========================================================================
+    function boxesOverlap(a, b, pad = 3) {
+      return !(
+        a.x + a.w + pad <= b.x ||
+        b.x + b.w + pad <= a.x ||
+        a.y + a.h + pad <= b.y ||
+        b.y + b.h + pad <= a.y
+      );
+    }
+
+    function drawNonOverlappingTags(tagRequests, pinObstacles) {
+      const placed = pinObstacles.map(p => ({ ...p }));
+      const w = state.width;
+      const h = state.height;
+      const bottomSafe = isMobileViewport() ? 66 : 82;
+      const topSafe = isMobileViewport() ? 48 : 22;
+
+      tagRequests.sort((a, b) => b.priority - a.priority);
+
+      for (const req of tagRequests) {
+        ctx.font = req.font;
+        const textW = ctx.measureText(req.text).width;
+        const boxW = Math.ceil(textW + req.padX * 2);
+        const boxH = req.boxH;
+
+        const r1 = req.radius + 6;
+        const r2 = req.radius + 20;
+        const candidates = [
+          [r1, -boxH * 0.5],
+          [-r1 - boxW, -boxH * 0.5],
+          [r1 * 0.75, -r1 * 0.75 - boxH],
+          [r1 * 0.75, r1 * 0.75],
+          [-r1 * 0.75 - boxW, -r1 * 0.75 - boxH],
+          [-r1 * 0.75 - boxW, r1 * 0.75],
+          [-boxW * 0.5, r1],
+          [-boxW * 0.5, -r1 - boxH],
+          [r2, -boxH * 0.5],
+          [-r2 - boxW, -boxH * 0.5],
+          [r2 * 0.7, -r2 * 0.7 - boxH],
+          [r2 * 0.7, r2 * 0.7],
+          [-r2 * 0.7 - boxW, -r2 * 0.7 - boxH],
+          [-r2 * 0.7 - boxW, r2 * 0.7]
+        ];
+
+        let chosen = null;
+        let usedExtended = false;
+        for (let i = 0; i < candidates.length; i++) {
+          const bx = req.px + candidates[i][0];
+          const by = req.py + candidates[i][1];
+          if (bx < 8 || by < topSafe || bx + boxW > w - 8 || by + boxH > h - bottomSafe) continue;
+          const rect = { x: bx, y: by, w: boxW, h: boxH };
+          let hit = false;
+          for (const occ of placed) {
+            if (boxesOverlap(rect, occ, 3)) { hit = true; break; }
+          }
+          if (!hit) {
+            chosen = rect;
+            usedExtended = i >= 8;
+            break;
+          }
+        }
+
+        if (!chosen) continue;
+        placed.push(chosen);
+
+        const cx = Math.max(chosen.x, Math.min(req.px, chosen.x + chosen.w));
+        const cy = Math.max(chosen.y, Math.min(req.py, chosen.y + chosen.h));
+        if (usedExtended || Math.hypot(cx - req.px, cy - req.py) > req.radius + 7) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.setLineDash([2, 2]);
+          ctx.moveTo(req.px, req.py);
+          ctx.lineTo(cx, cy);
+          ctx.strokeStyle = req.borderColor;
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.fillStyle = req.bg;
+        ctx.fillRect(chosen.x, chosen.y, chosen.w, chosen.h);
+        ctx.strokeStyle = req.borderColor;
+        ctx.lineWidth = req.borderWidth;
+        ctx.strokeRect(chosen.x, chosen.y, chosen.w, chosen.h);
+
+        ctx.fillStyle = req.fg;
+        ctx.font = req.font;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(req.text, chosen.x + req.padX, chosen.y + chosen.h * 0.5 + 0.5);
+      }
+    }
+
+    // =========================================================================
+    // 6. MAIN ANIMATION LOOP
+    // =========================================================================
+    function drawFrame(now) {
+      if (state.view !== 'atlas') return;
+
+      const dt = state.lastFrameTime ? Math.min((now - state.lastFrameTime) / 1000, 0.05) : 0.016;
+      state.lastFrameTime = now;
+
+      if (state.playing) {
+        state.progress += dt * 0.14 * state.speed;
+        if (state.progress >= 1.0) {
+          state.progress = 1.0;
+          state.playing = false;
+          updatePlayButtonUI();
+        }
+        document.getElementById('timeSlider').value = Math.round(state.progress * 1000);
+        updateScrubberBanner();
+      }
+
+      if (state.baseDirty) {
+        renderStaticBaseMap();
+      }
+
+      const w = state.width;
+      const h = state.height;
+      const dpr = state.dpr;
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.drawImage(state.baseCanvas, 0, 0, w, h);
+
+      const dis = currentDisease();
+      const activeId = state.selectedNodeId || state.hoveredNodeId;
+      const activeNode = dis.nodes.find(n => n.id === activeId);
+
+      if (activeNode && state.countriesFeatures.length) {
+        ctx.save();
+        ctx.translate(state.transform.x, state.transform.y);
+        ctx.scale(state.transform.k, state.transform.k);
+        state.countriesFeatures.forEach(f => {
+          const fname = (f.properties && f.properties.name) || '';
+          if (activeNode.isoNames.includes(fname)) {
+            ctx.beginPath();
+            livePathGenerator(f);
+            ctx.fillStyle = 'rgba(184, 50, 39, 0.24)';
+            ctx.fill();
+            ctx.strokeStyle = '#b83227';
+            ctx.lineWidth = 1.3 / state.transform.k;
+            ctx.stroke();
+          }
+        });
+        ctx.restore();
+      }
+
+      const tagRequests = [];
+      const pinObstacles = [];
+
+      state.edgeLUTs.forEach(edge => {
+        const localT = Math.max(0, Math.min(1, (state.progress - edge.tStart) / Math.max(0.01, edge.tEnd - edge.tStart)));
+        if (localT <= 0) return;
+
+        const pts = edge.lut.pts;
+        const maxIdx = pts.length - 1;
+        const exactFloat = localT * maxIdx;
+        const idx = Math.floor(exactFloat);
+        const frac = exactFloat - idx;
+
+        const tipPt = idx >= maxIdx
+          ? pts[maxIdx]
+          : [
+              pts[idx][0] + (pts[idx + 1][0] - pts[idx][0]) * frac,
+              pts[idx][1] + (pts[idx + 1][1] - pts[idx][1]) * frac
+            ];
+
+        const isHighlighted = activeId && (edge.from === activeId || edge.to === activeId);
+        const alpha = activeId ? (isHighlighted ? 0.95 : 0.22) : 0.85;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i <= idx; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+        ctx.lineTo(tipPt[0], tipPt[1]);
+
+        ctx.strokeStyle = `rgba(184, 50, 39, ${alpha * 0.25})`;
+        ctx.lineWidth = isHighlighted ? 5.5 : 4;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(184, 50, 39, ${alpha})`;
+        ctx.lineWidth = isHighlighted ? 2.2 : 1.5;
+        ctx.stroke();
+
+        if (localT < 1.0) {
+          ctx.beginPath();
+          ctx.arc(tipPt[0], tipPt[1], 3.4, 0, Math.PI * 2);
+          ctx.fillStyle = '#b83227';
+          ctx.fill();
+          ctx.strokeStyle = '#fbf7ec';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+        ctx.restore();
+      });
+
+      dis.nodes.forEach((node, nIdx) => {
+        const pt = state.projectedNodes[node.id];
+        if (!pt) return;
+
+        const isOrigin = node.role === 'origin';
+        const isSel = state.selectedNodeId === node.id;
+        const isHov = state.hoveredNodeId === node.id;
+        const r = isOrigin ? 5.5 : 4.2;
+
+        pinObstacles.push({ x: pt[0] - r - 2, y: pt[1] - r - 2, w: (r + 2) * 2, h: (r + 2) * 2 });
+
+        if (isOrigin || isSel || isHov) {
+          ctx.beginPath();
+          ctx.arc(pt[0], pt[1], r + 4, 0, Math.PI * 2);
+          ctx.strokeStyle = isOrigin ? 'rgba(184, 50, 39, 0.55)' : 'rgba(43, 76, 94, 0.65)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+
+        ctx.beginPath();
+        ctx.arc(pt[0], pt[1], r, 0, Math.PI * 2);
+        ctx.fillStyle = isOrigin ? '#b83227' : '#2b4c5e';
+        ctx.fill();
+        ctx.strokeStyle = '#fbf7ec';
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+
+        tagRequests.push({
+          px: pt[0],
+          py: pt[1],
+          radius: r,
+          text: node.short.toUpperCase(),
+          font: '600 9px "IBM Plex Mono", monospace',
+          padX: 3.5,
+          boxH: 14,
+          bg: isSel || isOrigin ? '#fbf7ec' : 'rgba(251, 247, 236, 0.92)',
+          fg: isOrigin ? '#b83227' : '#221f1b',
+          borderColor: isSel || isOrigin ? '#b83227' : '#5a5246',
+          borderWidth: isSel ? 1.2 : 0.75,
+          priority: isSel ? 100 : (isHov ? 95 : (isOrigin ? 85 : 65 - nIdx))
+        });
+      });
+
+      if (activeNode && activeNode.localities) {
+        const filteredLocs = activeNode.localities.filter(l =>
+          state.locTypeFilter === 'ALL' || l.type === state.locTypeFilter
+        );
+
+        filteredLocs.forEach((loc, lIdx) => {
+          const lp = projection([loc.lon, loc.lat]);
+          if (!lp) return;
+          const sx = lp[0] * state.transform.k + state.transform.x;
+          const sy = lp[1] * state.transform.k + state.transform.y;
+
+          const isLocHov = state.hoveredLocality && state.hoveredLocality.name === loc.name;
+          const dr = isLocHov ? 4.5 : 3.4;
+
+          const cPt = state.projectedNodes[activeNode.id];
+          if (cPt) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.setLineDash([2, 2]);
+            ctx.moveTo(cPt[0], cPt[1]);
+            ctx.lineTo(sx, sy);
+            ctx.strokeStyle = 'rgba(90, 82, 70, 0.45)';
+            ctx.lineWidth = 0.8;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = isLocHov ? '#b83227' : '#8c6d23';
+          ctx.fillRect(-dr, -dr, dr * 2, dr * 2);
+          ctx.strokeStyle = '#fbf7ec';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(-dr, -dr, dr * 2, dr * 2);
+          ctx.restore();
+
+          pinObstacles.push({ x: sx - dr - 2, y: sy - dr - 2, w: (dr + 2) * 2, h: (dr + 2) * 2 });
+
+          const shortLocName = loc.name.split(',')[0].split('(')[0].trim();
+          tagRequests.push({
+            px: sx,
+            py: sy,
+            radius: dr + 1,
+            text: shortLocName,
+            font: '500 8px "IBM Plex Mono", monospace',
+            padX: 3,
+            boxH: 12.5,
+            bg: isLocHov ? '#221f1b' : 'rgba(251, 247, 236, 0.94)',
+            fg: isLocHov ? '#fbf7ec' : '#221f1b',
+            borderColor: isLocHov ? '#b83227' : '#8c6d23',
+            borderWidth: 0.75,
+            priority: isLocHov ? 98 : (50 - lIdx)
+          });
+        });
+      }
+
+      drawNonOverlappingTags(tagRequests, pinObstacles);
+
+      ctx.restore();
+      requestAnimationFrame(drawFrame);
+    }
+
+    // =========================================================================
+    // 7. FLATTENED EPIDEMIOLOGICAL SIDEBAR & SUB-NATIONAL REGISTER
+    // =========================================================================
+    function renderOutbreakPicker() {
+      const list = filteredDiseasesList();
+      if (!list.some(d => d.id === state.diseaseId)) {
+        state.diseaseId = list[0].id;
+      }
+      const dis = currentDisease();
+      const idx = list.findIndex(d => d.id === dis.id);
+
+      document.getElementById('plateCountBadge').textContent = `${idx + 1} / ${list.length}`;
+
+      const trigBadge = document.getElementById('trigBadge');
+      trigBadge.textContent = dis.category;
+      trigBadge.className = `mini-badge ${dis.category.toLowerCase()}`;
+      document.getElementById('trigSpan').textContent = `• ${dis.span}`;
+      document.getElementById('trigName').textContent = dis.name;
+      document.getElementById('trigAgent').textContent = dis.agent;
+
+      const drawer = document.getElementById('outbreakDrawer');
+      drawer.classList.toggle('open', state.drawerOpen);
+      document.getElementById('outbreakTrigger').setAttribute('aria-expanded', String(state.drawerOpen));
+      document.getElementById('trigChevron').innerHTML = state.drawerOpen ? '&#9652;' : '&#9662;';
+
+      drawer.innerHTML = list.map(d => `
+        <button type="button" class="outbreak-option ${d.id === dis.id ? 'active' : ''}" data-did="${d.id}">
+          <div>
+            <div class="opt-title">${d.name}</div>
+            <div class="opt-sub">${d.agent} &bull; ${d.span}</div>
+          </div>
+          <span class="mini-badge ${d.category.toLowerCase()}">${d.category}</span>
+        </button>
+      `).join('');
+
+      drawer.querySelectorAll('.outbreak-option').forEach(opt => {
+        opt.addEventListener('click', () => {
+          state.drawerOpen = false;
+          selectDisease(opt.dataset.did);
+        });
+      });
+    }
+
+    function updateScrubberBanner() {
+      const dis = currentDisease();
+      document.getElementById('scrubberDate').textContent = dis.span;
+      let activeWave = dis.waves[0].label;
+      for (const w of dis.waves) {
+        if (state.progress >= w.t) activeWave = w.label;
+      }
+      document.getElementById('scrubberWave').textContent = activeWave;
+    }
+
+    function updatePlayButtonUI() {
+      const btn = document.getElementById('playBtn');
+      btn.innerHTML = state.playing ? '&#10074;&#10074; Pause' : '&#9654; Play';
+      btn.classList.toggle('active', state.playing);
+    }
+
+    function renderLedger() {
+      renderOutbreakPicker();
+
+      const dis = currentDisease();
+      document.getElementById('plateTitle').textContent = dis.name;
+      document.getElementById('plateAgent').textContent = dis.agent;
+      document.getElementById('plateSummary').textContent = dis.summary;
+
+      document.getElementById('metricOrigin').textContent = dis.originLabel;
+      document.getElementById('metricR0').textContent = dis.r0;
+      document.getElementById('metricCfr').textContent = dis.cfrLabel;
+      document.getElementById('metricVector').textContent = dis.vectorLabel;
+
+      document.getElementById('bioNote').innerHTML = `<strong>Pathogen Biology &amp; Reservoir:</strong> ${dis.biology}`;
+      document.getElementById('sourceCite').textContent = dis.citation;
+
+      const chipsWrap = document.getElementById('countryChips');
+      chipsWrap.innerHTML = dis.nodes.map(n => `
+        <button class="country-chip ${n.role === 'origin' ? 'origin-chip' : ''} ${state.selectedNodeId === n.id ? 'selected' : ''}" data-nid="${n.id}">
+          ${n.role === 'origin' ? '&#9733;' : '&#9679;'} ${n.short}
+        </button>
+      `).join('');
+
+      chipsWrap.querySelectorAll('.country-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const nid = btn.dataset.nid;
+          state.selectedNodeId = (state.selectedNodeId === nid) ? null : nid;
+          state.locTypeFilter = 'ALL';
+          renderLedger();
+        });
+      });
+
+      document.getElementById('clearCountryBtn').style.display = state.selectedNodeId ? 'inline-block' : 'none';
+
+      const routeBox = document.getElementById('routeSummaryBox');
+      const relevantEdges = state.selectedNodeId
+        ? dis.edges.filter(e => e.from === state.selectedNodeId || e.to === state.selectedNodeId)
+        : dis.edges;
+
+      routeBox.innerHTML = `
+        <div class="kicker-row" style="margin-top:6px;">
+          <span>${state.selectedNodeId ? 'Connected Diffusion Vectors' : 'Diffusion Vectors'}</span>
+          <span>${relevantEdges.length}</span>
+        </div>
+        ${relevantEdges.map(e => {
+          const fromN = dis.nodes.find(n => n.id === e.from);
+          const toN = dis.nodes.find(n => n.id === e.to);
+          return `
+            <div class="route-row">
+              <span><strong>${fromN.short}</strong> &rarr; <strong>${toN.short}</strong></span>
+              <span class="route-mode">${e.mode}</span>
+            </div>
+          `;
+        }).join('')}
+      `;
+
+      const subnatContainer = document.getElementById('subnatContainer');
+      const selNode = dis.nodes.find(n => n.id === state.selectedNodeId);
+
+      if (!selNode) {
+        subnatContainer.innerHTML = `
+          <div class="kicker-row"><span>Sub-National Localities</span></div>
+          <p style="font-size:11px; color:var(--ink-muted);">
+            Select a territory above or click any highlighted country polygon on the map to inspect recorded states, provinces, cities, and counties.
+          </p>
+        `;
+      } else {
+        const locs = selNode.localities || [];
+        const types = ['ALL', ...new Set(locs.map(l => l.type))];
+        const visibleLocs = locs.filter(l => state.locTypeFilter === 'ALL' || l.type === state.locTypeFilter);
+
+        subnatContainer.innerHTML = `
+          <div class="subnat-head">
+            <div class="subnat-title">${selNode.name}</div>
+            <button class="btn-flat" id="zoomCountryBtn" style="min-height:23px; padding:2px 7px;">&#8982; Zoom</button>
+          </div>
+          <p style="font-size:11px; color:var(--ink-muted); margin-bottom:6px;">${selNode.note}</p>
+          <div class="loc-filters">
+            ${types.map(t => `
+              <button class="loc-filter-btn ${state.locTypeFilter === t ? 'active' : ''}" data-ltype="${t}">
+                ${t === 'ALL' ? `All (${locs.length})` : t}
+              </button>
+            `).join('')}
+          </div>
+          <div>
+            ${visibleLocs.map(loc => `
+              <div class="loc-item" data-locname="${loc.name}">
+                <div class="loc-item-top">
+                  <span class="loc-name">&#9670; ${loc.name}</span>
+                  <span class="loc-badge">${loc.type}</span>
+                </div>
+                <div class="loc-meta">${loc.arrival} &bull; ${loc.lat.toFixed(2)}°, ${loc.lon.toFixed(2)}°</div>
+                <div class="loc-note">${loc.note}</div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+
+        subnatContainer.querySelectorAll('.loc-filter-btn').forEach(b => {
+          b.addEventListener('click', () => {
+            state.locTypeFilter = b.dataset.ltype;
+            renderLedger();
+          });
+        });
+
+        subnatContainer.querySelectorAll('.loc-item').forEach(card => {
+          card.addEventListener('mouseenter', () => {
+            state.hoveredLocality = locs.find(l => l.name === card.dataset.locname) || null;
+          });
+          card.addEventListener('mouseleave', () => {
+            state.hoveredLocality = null;
+          });
+          card.addEventListener('click', () => {
+            const loc = locs.find(l => l.name === card.dataset.locname);
+            if (loc) {
+              state.hoveredLocality = loc;
+              const p = projection([loc.lon, loc.lat]);
+              if (p) {
+                const targetK = 4.2;
+                const tx = state.width * 0.5 - p[0] * targetK;
+                const ty = state.height * 0.45 - p[1] * targetK;
+                d3.select(mapCanvas).transition().duration(600)
+                  .call(zoomBehavior.transform, d3.zoomIdentity.translate(tx, ty).scale(targetK));
+              }
+            }
+          });
+        });
+
+        const zoomBtn = document.getElementById('zoomCountryBtn');
+        if (zoomBtn) {
+          zoomBtn.addEventListener('click', () => zoomToNode(selNode));
+        }
+      }
+
+      updateScrubberBanner();
+      renderDossier();
+    }
+
+    function zoomToNode(node) {
+      const p = projection(node.coords);
+      if (!p) return;
+      const targetK = isMobileViewport() ? 2.6 : 3.2;
+      const tx = state.width * 0.5 - p[0] * targetK;
+      const ty = state.height * 0.46 - p[1] * targetK;
+      d3.select(mapCanvas)
+        .transition()
+        .duration(650)
+        .call(zoomBehavior.transform, d3.zoomIdentity.translate(tx, ty).scale(targetK));
+    }
+
+    // =========================================================================
+    // 8. SECTION II: DOCUMENTED TIME-SERIES CHART & MANIFEST
+    // =========================================================================
+    function renderDossier() {
+      const dis = currentDisease();
+      document.getElementById('fig1Title').textContent = `Figure I. Historical Incidence Series — ${dis.name}`;
+      document.getElementById('fig1Unit').textContent = dis.seriesUnit;
+      document.getElementById('fig1Source').textContent = dis.seriesSource;
+      document.getElementById('fig1HoverReadout').textContent = 'Hover data points to inspect recorded values';
+
+      const svg = document.getElementById('waveChartSvg');
+      const W = 540, H = 225, padL = 50, padR = 22, padT = 20, padB = 34;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      const series = dis.series;
+      const maxVal = Math.max(...series.map(s => s.val)) * 1.12;
+      const pts = series.map((s, i) => {
+        const x = padL + (i / Math.max(1, series.length - 1)) * plotW;
+        const y = padT + plotH - (s.val / maxVal) * plotH;
+        return { x, y, label: s.label, val: s.val };
+      });
+
+      const lineD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      const areaD = `${lineD} L${pts[pts.length - 1].x.toFixed(1)},${padT + plotH} L${pts[0].x.toFixed(1)},${padT + plotH} Z`;
+
+      const yTicks = [0, 0.5, 1.0].map(f => {
+        const v = maxVal * f;
+        const y = padT + plotH - f * plotH;
+        const formatted = v >= 100 ? Math.round(v) : (v >= 10 ? v.toFixed(1) : v.toFixed(2));
+        return { y, label: formatted };
+      });
+
+      svg.innerHTML = `
+        <defs>
+          <pattern id="inkHatch" width="6" height="6" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+            <line x1="0" y1="0" x2="0" y2="6" stroke="#b83227" stroke-width="1" stroke-opacity="0.22" />
+          </pattern>
+        </defs>
+        <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#f5eedc" stroke="#463f35" stroke-width="1"/>
+        ${yTicks.map(t => `
+          <line x1="${padL}" y1="${t.y}" x2="${padL + plotW}" y2="${t.y}" stroke="#c8bda6" stroke-dasharray="2 2"/>
+          <text x="${padL - 6}" y="${t.y + 3}" text-anchor="end" font-size="9.5" fill="#5a5246" font-family="IBM Plex Mono">${t.label}</text>
+        `).join('')}
+        <path d="${areaD}" fill="url(#inkHatch)"/>
+        <path d="${lineD}" fill="none" stroke="#b83227" stroke-width="2"/>
+        ${pts.map(p => `
+          <line x1="${p.x}" y1="${padT}" x2="${p.x}" y2="${padT + plotH}" stroke="#c8bda6" stroke-width="0.5"/>
+          <text x="${p.x}" y="${H - 12}" text-anchor="middle" font-size="9.5" fill="#5a5246" font-family="IBM Plex Mono">${p.label}</text>
+          <circle class="series-pt" data-lbl="${p.label}" data-val="${p.val}" cx="${p.x}" cy="${p.y}" r="4.2" fill="#fbf7ec" stroke="#b83227" stroke-width="1.8" style="cursor:pointer;"/>
+        `).join('')}
+      `;
+
+      svg.querySelectorAll('.series-pt').forEach(circle => {
+        circle.addEventListener('mouseenter', () => {
+          circle.setAttribute('fill', '#b83227');
+          circle.setAttribute('r', '5.5');
+          document.getElementById('fig1HoverReadout').innerHTML =
+            `<strong>${circle.dataset.lbl}:</strong> ${circle.dataset.val} (${dis.seriesUnit})`;
+        });
+        circle.addEventListener('mouseleave', () => {
+          circle.setAttribute('fill', '#fbf7ec');
+          circle.setAttribute('r', '4.2');
+        });
+      });
+
+      // Figure II Cross-Pathogen R0 & CFR
+      const compWrap = document.getElementById('comparisonBars');
+      const filteredDis = filteredDiseasesList();
+      const maxR0 = 7.0;
+
+      compWrap.innerHTML = filteredDis.map(d => {
+        const pct = Math.min(100, (d.r0Num / maxR0) * 100);
+        const activeStyle = d.id === dis.id ? 'font-weight:600; color:var(--vermilion);' : '';
+        return `
+          <div class="bar-row" style="cursor:pointer;" data-did="${d.id}">
+            <div class="bar-label-row" style="${activeStyle}">
+              <span>${d.name} <em>(${d.category})</em></span>
+              <span style="white-space:nowrap;">R&#8320; ${d.r0} &bull; CFR ~${d.cfr}%</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill ${d.category.toLowerCase()}" style="width:${pct}%"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      compWrap.querySelectorAll('.bar-row').forEach(row => {
+        row.addEventListener('click', () => {
+          selectDisease(row.dataset.did);
+        });
+      });
+
+      // Table I Manifest
+      document.getElementById('tableTitle').textContent = `Table I. Chronological Diffusion & Sub-National Localities — ${dis.name}`;
+      const query = document.getElementById('manifestSearch').value.trim().toLowerCase();
+      const tbody = document.getElementById('manifestBody');
+
+      const rows = dis.nodes.filter(n => {
+        if (!query) return true;
+        const locStr = (n.localities || []).map(l => `${l.name} ${l.type} ${l.note}`).join(' ').toLowerCase();
+        return `${n.name} ${n.date} ${n.note} ${locStr}`.toLowerCase().includes(query);
+      });
+
+      tbody.innerHTML = rows.map(n => `
+        <tr data-nid="${n.id}">
+          <td style="white-space:nowrap; font-weight:600; color:var(--vermilion);">${n.date}</td>
+          <td style="font-weight:600;">${n.name}</td>
+          <td style="text-transform:uppercase; font-size:9.5px;">${n.role}</td>
+          <td>${(n.localities || []).map(l => `<span class="loc-badge" style="display:inline-block; margin-right:6px;">&#9670; ${l.name.split(',')[0]}</span>`).join('')}</td>
+          <td style="color:var(--ink-muted);">${n.note}</td>
+        </tr>
+      `).join('');
+
+      tbody.querySelectorAll('tr').forEach(tr => {
+        tr.addEventListener('click', () => {
+          state.selectedNodeId = tr.dataset.nid;
+          state.locTypeFilter = 'ALL';
+          switchView('atlas');
+          renderLedger();
+          const targetNode = dis.nodes.find(n => n.id === tr.dataset.nid);
+          if (targetNode) zoomToNode(targetNode);
+        });
+      });
+    }
+
+    // =========================================================================
+    // 9. INTERACTION, ZOOM, DATASET EXPORT & MODAL
+    // =========================================================================
+    const zoomBehavior = d3.zoom()
+      .scaleExtent([1, 8])
+      .on('zoom', event => {
+        state.transform = event.transform;
+        state.baseDirty = true;
+        recomputeRouteGeometry();
+      });
+
+    d3.select(mapCanvas).call(zoomBehavior);
+
+    function resizeMap() {
+      const rect = mapStage.getBoundingClientRect();
+      state.width = Math.max(280, rect.width);
+      state.height = Math.max(220, rect.height);
+      mapCanvas.width = state.width * state.dpr;
+      mapCanvas.height = state.height * state.dpr;
+
+      if (state.worldGeo) {
+        const padTop = isMobileViewport() ? 46 : 26;
+        const padBottom = isMobileViewport() ? 68 : 92;
+        projection.fitExtent([[14, padTop], [state.width - 14, state.height - padBottom]], state.worldGeo);
+      }
+      state.baseDirty = true;
+      recomputeRouteGeometry();
+    }
+
+    function selectDisease(id) {
+      state.diseaseId = id;
+      state.selectedNodeId = null;
+      state.hoveredNodeId = null;
+      state.hoveredLocality = null;
+      state.locTypeFilter = 'ALL';
+      state.playing = true;
+      state.progress = 0.02;
+      updatePlayButtonUI();
+      recomputeRouteGeometry();
+      renderLedger();
+    }
+
+    function switchView(viewName) {
+      state.view = viewName;
+      document.querySelectorAll('.nav-tab[data-view]').forEach(t => t.classList.toggle('active', t.dataset.view === viewName));
+      document.getElementById('view-atlas').classList.toggle('active', viewName === 'atlas');
+      document.getElementById('view-dossier').classList.toggle('active', viewName === 'dossier');
+      if (viewName === 'atlas') {
+        resizeMap();
+        state.lastFrameTime = 0;
+        requestAnimationFrame(drawFrame);
+      } else {
+        renderDossier();
+      }
+    }
+
+    function findNodeAtScreen(mx, my) {
+      const dis = currentDisease();
+      const hitRadius = isMobileViewport() ? 22 : 14;
+      for (const n of dis.nodes) {
+        const pt = state.projectedNodes[n.id];
+        if (pt && Math.hypot(mx - pt[0], my - pt[1]) <= hitRadius) {
+          return n;
+        }
+      }
+      const mapX = (mx - state.transform.x) / state.transform.k;
+      const mapY = (my - state.transform.y) / state.transform.k;
+      const lonLat = projection.invert([mapX, mapY]);
+      if (!lonLat || !state.countriesFeatures.length) return null;
+
+      for (const f of state.countriesFeatures) {
+        if (d3.geoContains(f, lonLat)) {
+          const fname = (f.properties && f.properties.name) || '';
+          const matched = dis.nodes.find(n => n.isoNames.includes(fname));
+          if (matched) return matched;
+        }
+      }
+      return null;
+    }
+
+    mapCanvas.addEventListener('mousemove', e => {
+      const rect = mapCanvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const hit = findNodeAtScreen(mx, my);
+      state.hoveredNodeId = hit ? hit.id : null;
+      mapStage.style.cursor = hit ? 'pointer' : 'grab';
+    });
+
+    mapCanvas.addEventListener('click', e => {
+      const rect = mapCanvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const hit = findNodeAtScreen(mx, my);
+      if (hit) {
+        state.selectedNodeId = (state.selectedNodeId === hit.id) ? null : hit.id;
+        state.locTypeFilter = 'ALL';
+        renderLedger();
+        if (isMobileViewport() && state.selectedNodeId) {
+          const subnatEl = document.getElementById('subnatContainer');
+          if (subnatEl) subnatEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }
+    });
+
+    document.querySelectorAll('.nav-tab[data-view]').forEach(tab => {
+      tab.addEventListener('click', () => switchView(tab.dataset.view));
+    });
+
+    function bindCategoryButtons(containerId) {
+      document.getElementById(containerId).querySelectorAll('.cat-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.categoryFilter = btn.dataset.cat;
+          document.querySelectorAll('.cat-btn').forEach(b => b.classList.toggle('active', b.dataset.cat === state.categoryFilter));
+          const list = filteredDiseasesList();
+          const nextId = list.some(d => d.id === state.diseaseId) ? state.diseaseId : list[0].id;
+          selectDisease(nextId);
+        });
+      });
+    }
+    bindCategoryButtons('catTabs');
+    bindCategoryButtons('dossierCatTabs');
+
+    document.getElementById('outbreakTrigger').addEventListener('click', () => {
+      state.drawerOpen = !state.drawerOpen;
+      renderOutbreakPicker();
+    });
+
+    document.getElementById('prevPlateBtn').addEventListener('click', () => {
+      const list = filteredDiseasesList();
+      const idx = list.findIndex(d => d.id === state.diseaseId);
+      const prev = list[(idx - 1 + list.length) % list.length];
+      state.drawerOpen = false;
+      selectDisease(prev.id);
+    });
+
+    document.getElementById('nextPlateBtn').addEventListener('click', () => {
+      const list = filteredDiseasesList();
+      const idx = list.findIndex(d => d.id === state.diseaseId);
+      const next = list[(idx + 1) % list.length];
+      state.drawerOpen = false;
+      selectDisease(next.id);
+    });
+
+    document.getElementById('clearCountryBtn').addEventListener('click', () => {
+      state.selectedNodeId = null;
+      renderLedger();
+    });
+
+    window.addEventListener('resize', resizeMap);
+
+    // Boot
+    renderLedger();
+
+    fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json')
+      .then(res => res.json())
+      .then(world => {
+        const countries = topojson.feature(world, world.objects.countries);
+        countries.features = countries.features.filter(f => f.properties && f.properties.name !== 'Antarctica');
+        state.worldGeo = countries;
+        state.countriesFeatures = countries.features;
+        resizeMap();
+        requestAnimationFrame(drawFrame);
+      })
+      .catch(() => {
+        resizeMap();
+        requestAnimationFrame(drawFrame);
+      });
+  </script>
+</body>
+</html>
